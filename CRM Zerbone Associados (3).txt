@@ -1,0 +1,3458 @@
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import {
+  MessageSquare,
+  CalendarClock,
+  Globe,
+  LogOut,
+  Lock,
+  Mail,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  Search,
+  Plus,
+  Send,
+  Sparkles,
+  CheckCircle2,
+  AlertCircle,
+  ArrowRight,
+  ArrowLeftRight,
+  Phone,
+  Instagram,
+  Filter,
+  X,
+  KeyRound,
+  Menu,
+  ChevronRight,
+  Star,
+  Clock,
+  Check,
+  Building2,
+  UserCheck,
+  Calendar,
+  Settings,
+  GitBranch,
+  Play,
+  Trash2,
+  Tag,
+  Sliders,
+  Timer,
+  AlertTriangle,
+  Hourglass,
+  ArrowUpDown,
+  RotateCcw
+} from 'lucide-react';
+
+// ============================================================================
+// CONFIGURAÇÃO DA API GEMINI (COPILOTO COMERCIAL ZERBONE)
+// ============================================================================
+const GEMINI_API_KEY = '';
+const GEMINI_MODEL = 'gemini-3-flash-preview';
+
+async function callGeminiCopilot(promptText, systemInstruction) {
+  if (!GEMINI_API_KEY) {
+    throw new Error('Fallback local ativo');
+  }
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
+  const payload = {
+    contents: [{ parts: [{ text: promptText }] }],
+    systemInstruction: { parts: [{ text: systemInstruction }] }
+  };
+
+  let delay = 800;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (text) return text.trim();
+      throw new Error('Resposta vazia');
+    } catch (err) {
+      if (attempt === 1) throw err;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      delay *= 2;
+    }
+  }
+  throw new Error('Falha na comunicação com Gemini API');
+}
+
+// ============================================================================
+// DADOS MESTRES: SETORES, USUÁRIOS CORPORATIVOS E RESPOSTAS RÁPIDAS
+// ============================================================================
+const DEPARTMENTS = [
+  {
+    id: 'diretoria',
+    name: 'Diretoria / Acesso Total',
+    shortName: 'Diretoria',
+    leadOwner: 'Dr. Ricardo Zerbone',
+    badgeClass: 'bg-amber-500/15 text-amber-900 border-amber-300',
+    dotClass: 'bg-[#C9A227]'
+  },
+  {
+    id: 'comercial',
+    name: 'Comercial & Novos Negócios',
+    shortName: 'Comercial',
+    leadOwner: 'Camila Nogueira',
+    badgeClass: 'bg-blue-50 text-blue-900 border-blue-200',
+    dotClass: 'bg-blue-600'
+  },
+  {
+    id: 'processos',
+    name: 'Mapeamento de Processos',
+    shortName: 'Processos BPM',
+    leadOwner: 'Eng. Lucas Mendes',
+    badgeClass: 'bg-indigo-50 text-indigo-900 border-indigo-200',
+    dotClass: 'bg-indigo-600'
+  },
+  {
+    id: 'qualidade',
+    name: 'Auditoria SGQ / ISO',
+    shortName: 'Auditoria SGQ',
+    leadOwner: 'Fernanda Costa',
+    badgeClass: 'bg-emerald-50 text-emerald-900 border-emerald-200',
+    dotClass: 'bg-emerald-600'
+  },
+  {
+    id: 'rh',
+    name: 'Desenvolvimento Humano',
+    shortName: 'Desenv. Humano',
+    leadOwner: 'Mariana Oliveira',
+    badgeClass: 'bg-purple-50 text-purple-900 border-purple-200',
+    dotClass: 'bg-purple-600'
+  }
+];
+
+const CORPORATE_USERS = [
+  {
+    id: 'usr-1',
+    name: 'Dr. Ricardo Zerbone',
+    role: 'Sócio-Diretor Executivo',
+    email: 'ricardo@zerboneassociados.com.br',
+    departmentId: 'diretoria',
+    avatar: 'RZ',
+    isExecutive: true
+  },
+  {
+    id: 'usr-2',
+    name: 'Camila Nogueira',
+    role: 'Executiva de Novos Negócios',
+    email: 'camila@zerboneassociados.com.br',
+    departmentId: 'comercial',
+    avatar: 'CN',
+    isExecutive: false
+  },
+  {
+    id: 'usr-3',
+    name: 'Eng. Lucas Mendes',
+    role: 'Consultor Líder BPM & Processos',
+    email: 'lucas@zerboneassociados.com.br',
+    departmentId: 'processos',
+    avatar: 'LM',
+    isExecutive: false
+  },
+  {
+    id: 'usr-4',
+    name: 'Fernanda Costa',
+    role: 'Auditora Líder SGQ / ISO 9001',
+    email: 'fernanda@zerboneassociados.com.br',
+    departmentId: 'qualidade',
+    avatar: 'FC',
+    isExecutive: false
+  },
+  {
+    id: 'usr-5',
+    name: 'Mariana Oliveira',
+    role: 'Especialista em DHO & Liderança',
+    email: 'mariana@zerboneassociados.com.br',
+    departmentId: 'rh',
+    avatar: 'MO',
+    isExecutive: false
+  }
+];
+
+const QUICK_REPLIES = [
+  {
+    label: 'Boas-vindas Consultoria',
+    text: 'Olá! Seja muito bem-vindo(a) à Zerbone Associados. Como podemos apoiar sua empresa hoje em Mapeamento de Processos, Auditoria SGQ/ISO ou Desenvolvimento Humano?'
+  },
+  {
+    label: 'Agendar Diagnóstico',
+    text: 'Para entendermos o cenário atual da sua operação, podemos agendar uma reunião rápida de diagnóstico de 25 minutos com nosso consultor especialista. Qual melhor horário para você?'
+  },
+  {
+    label: 'Encaminhar Especialista',
+    text: 'Perfeito! Já direcionei os detalhes da sua demanda para o nosso coordenador técnico da área, que dará sequência imediata ao seu atendimento.'
+  }
+];
+
+const INITIAL_CONVERSATIONS = [
+  {
+    id: 'conv-1',
+    name: 'Eng. Eduardo Monteiro',
+    company: 'Siderúrgica Sul Fluminense S.A.',
+    channel: 'site',
+    departmentId: 'qualidade',
+    sourceDetail: 'Site Institucional • Formulário Web',
+    phone: '+55 (24) 99215-7804',
+    instagram: '@eduardomonteiro.ind',
+    email: 'emonteiro@siderurgicasf.com.br',
+    service: 'Auditoria SGQ / ISO 9001',
+    owner: 'Fernanda Costa',
+    unread: 2,
+    priority: true,
+    awaitingReply: true,
+    firstResponsePending: false,
+    waitMinutes: 46,
+    lastActivity: '18:29',
+    notes: 'Planta em Volta Redonda com 320 colaboradores buscando recertificação ISO 9001.',
+    messages: [
+      {
+        id: 'm101',
+        sender: 'client',
+        text: 'Olá equipe Zerbone Associados! Somos de Volta Redonda e precisamos de auditoria interna SGQ ISO 9001 antes da auditoria externa.',
+        time: 'Ontem, 15:20'
+      },
+      {
+        id: 'm102',
+        sender: 'agent',
+        text: 'Olá Eng. Eduardo! Seja bem-vindo à Zerbone Associados. Nossa auditora líder Fernanda Costa já analisou sua demanda inicial.',
+        time: 'Ontem, 16:45'
+      },
+      {
+        id: 'm103',
+        sender: 'client',
+        text: 'Excelente! Vocês conseguem incluir também a formação de 12 auditores internos da nossa planta?',
+        time: '18:29'
+      }
+    ]
+  },
+  {
+    id: 'conv-2',
+    name: 'Carlos Henrique Vasconcelos',
+    company: 'Metalúrgica Vale do Paraíba Ltda',
+    channel: 'whatsapp',
+    departmentId: 'processos',
+    sourceDetail: 'WhatsApp Business Oficial',
+    phone: '+55 (24) 99811-3340',
+    instagram: '@metalurgicavp',
+    email: 'carlos.diretoria@metalurgicavp.com.br',
+    service: 'Mapeamento de Processos BPMN',
+    owner: 'Eng. Lucas Mendes',
+    unread: 1,
+    priority: true,
+    awaitingReply: true,
+    firstResponsePending: false,
+    waitMinutes: 25,
+    lastActivity: '18:50',
+    notes: 'Diretor industrial solicitou mapeamento ponta a ponta de compras, PCP e expedição em Barra Mansa.',
+    messages: [
+      {
+        id: 'm201',
+        sender: 'client',
+        text: 'Bom dia! Precisamos mapear nossos processos de PCP e estoque para reduzir retrabalho na fábrica.',
+        time: '17:40'
+      },
+      {
+        id: 'm202',
+        sender: 'agent',
+        text: 'Boa tarde Carlos! Nosso núcleo de Mapeamento de Processos atua exatamente nessa frente com notação BPMN e POPs operacionais.',
+        time: '18:05'
+      },
+      {
+        id: 'm203',
+        sender: 'client',
+        text: 'Conseguem iniciar o diagnóstico presencial aqui em Barra Mansa na próxima terça-feira?',
+        time: '18:50'
+      }
+    ]
+  },
+  {
+    id: 'conv-3',
+    name: 'Dra. Patrícia Alencar',
+    company: 'Grupo Hospitalar Sul Fluminense',
+    channel: 'instagram',
+    departmentId: 'rh',
+    sourceDetail: 'Instagram Direct (@zerboneassociados)',
+    phone: '+55 (24) 99833-4120',
+    instagram: '@patricia.dho',
+    email: 'patricia.alencar@gruposf.com.br',
+    service: 'Desenvolvimento Humano & Liderança',
+    owner: 'Mariana Oliveira',
+    unread: 1,
+    priority: false,
+    awaitingReply: true,
+    firstResponsePending: false,
+    waitMinutes: 11,
+    lastActivity: '19:04',
+    notes: 'Respondeu ao story sobre Trilha de Liderança Corporativa. Equipe de 45 coordenadores.',
+    messages: [
+      {
+        id: 'm301',
+        sender: 'client',
+        text: 'Olá! Vi no Instagram de vocês o programa de Desenvolvimento Humano para líderes. Vocês atendem hospitais em Volta Redonda?',
+        time: '18:42'
+      },
+      {
+        id: 'm302',
+        sender: 'agent',
+        text: 'Olá Dra. Patrícia! Atendemos sim, com trilhas sob medida de liderança, comunicação assertiva e cultura organizacional.',
+        time: '18:52'
+      },
+      {
+        id: 'm303',
+        sender: 'client',
+        text: 'Perfeito! Podemos marcar uma reunião de diagnóstico com nossa diretoria de RH amanhã às 14h?',
+        time: '19:04'
+      }
+    ]
+  },
+  {
+    id: 'conv-4',
+    name: 'Fernanda Salles',
+    company: 'AgroVale Alimentos Indústria',
+    channel: 'site',
+    departmentId: 'comercial',
+    sourceDetail: 'Site Institucional • Chat Web',
+    phone: '+55 (24) 98234-6610',
+    instagram: '@agrovale.oficial',
+    email: 'fernanda.salles@agrovale.com.br',
+    service: 'Consultoria Integrada (Processos + SGQ)',
+    owner: 'Camila Nogueira',
+    unread: 1,
+    priority: false,
+    awaitingReply: true,
+    firstResponsePending: true,
+    waitMinutes: 38,
+    lastActivity: '18:37',
+    notes: 'Contato recebido via formulário institucional do site aguardando 1ª resposta.',
+    messages: [
+      {
+        id: 'm401',
+        sender: 'client',
+        text: 'Boa tarde! Gostaria de agendar uma conversa comercial para entender como a Zerbone Associados estrutura processos e qualidade em indústrias de alimentos.',
+        time: '18:37'
+      }
+    ]
+  },
+  {
+    id: 'conv-5',
+    name: 'Henrique Bastos',
+    company: 'Química Industrial Resende',
+    channel: 'whatsapp',
+    departmentId: 'qualidade',
+    sourceDetail: 'WhatsApp Business Oficial',
+    phone: '+55 (24) 99741-8890',
+    instagram: '@quimicaresende',
+    email: 'hbastos@quimicaresende.com.br',
+    service: 'Auditoria SGQ / ISO 9001',
+    owner: 'Fernanda Costa',
+    unread: 1,
+    priority: false,
+    awaitingReply: true,
+    firstResponsePending: true,
+    waitMinutes: 8,
+    lastActivity: '19:07',
+    notes: 'Primeiro contato via WhatsApp solicitando proposta para adequação ISO 9001.',
+    messages: [
+      {
+        id: 'm500',
+        sender: 'client',
+        text: 'Olá, boa noite! Recebi indicação da Zerbone Associados e gostaria de solicitar um orçamento para auditoria SGQ ISO 9001.',
+        time: '19:07'
+      }
+    ]
+  },
+  {
+    id: 'conv-6',
+    name: 'Roberto Drummond',
+    company: 'Transportadora Rodoviária Atlântica',
+    channel: 'whatsapp',
+    departmentId: 'qualidade',
+    sourceDetail: 'WhatsApp Business Oficial',
+    phone: '+55 (24) 99945-1102',
+    instagram: '@transatlantica.vr',
+    email: 'roberto@transatlantica.com.br',
+    service: 'Implantação SGQ / SASSMAQ',
+    owner: 'Fernanda Costa',
+    unread: 0,
+    priority: false,
+    awaitingReply: false,
+    firstResponsePending: false,
+    waitMinutes: 0,
+    lastActivity: 'Ontem',
+    notes: 'Frota de 68 caminhões em Resende/Volta Redonda. Questionário de escopo enviado.',
+    messages: [
+      {
+        id: 'm501',
+        sender: 'client',
+        text: 'Boa tarde, precisamos implantar indicadores de qualidade e auditoria interna na transportadora.',
+        time: 'Ontem, 14:10'
+      },
+      {
+        id: 'm502',
+        sender: 'agent',
+        text: 'Boa tarde Roberto! Já enviamos o questionário inicial de escopo para dimensionar o cronograma de implantação.',
+        time: 'Ontem, 14:35'
+      }
+    ]
+  },
+  {
+    id: 'conv-7',
+    name: 'Marcelo Guimarães',
+    company: 'Construtora Horizonte Sul',
+    channel: 'instagram',
+    departmentId: 'processos',
+    sourceDetail: 'Instagram Direct (@zerboneassociados)',
+    phone: '+55 (24) 98821-7790',
+    instagram: '@horizontesul.eng',
+    email: 'marcelo@horizontesul.com.br',
+    service: 'Mapeamento de Processos & Governança',
+    owner: 'Eng. Lucas Mendes',
+    unread: 0,
+    priority: false,
+    awaitingReply: false,
+    firstResponsePending: false,
+    waitMinutes: 0,
+    lastActivity: 'Há 2 dias',
+    notes: 'Projeto em andamento após alinhamento inicial pelo Instagram.',
+    messages: [
+      {
+        id: 'm601',
+        sender: 'client',
+        text: 'Obrigado pelo retorno rápido! Vamos seguir com a reunião de alinhamento com nossa equipe de engenharia.',
+        time: 'Há 2 dias'
+      },
+      {
+        id: 'm602',
+        sender: 'agent',
+        text: 'Combinado Marcelo! Qualquer dúvida antes da reunião, seguimos à disposição por aqui.',
+        time: 'Há 2 dias'
+      }
+    ]
+  }
+];
+
+const INITIAL_AGENDA = [
+  {
+    id: 'ag-1',
+    title: 'Reunião Diagnóstica: Formação de 12 Auditores Internos ISO 9001',
+    type: 'Reunião Diagnóstica',
+    date: '2026-12-01',
+    time: '19:30',
+    period: 'today',
+    conversationId: 'conv-1',
+    contactName: 'Eng. Eduardo Monteiro',
+    company: 'Siderúrgica Sul Fluminense S.A.',
+    channel: 'site',
+    departmentId: 'qualidade',
+    notes: 'Alinhar carga horária e cronograma de auditoria interna em Volta Redonda.',
+    completed: false
+  },
+  {
+    id: 'ag-2',
+    title: 'Auditoria & Diagnóstico BPMN — PCP e Expedição',
+    type: 'Retorno de Atendimento',
+    date: '2026-12-01',
+    time: '20:00',
+    period: 'today',
+    conversationId: 'conv-2',
+    contactName: 'Carlos Henrique Vasconcelos',
+    company: 'Metalúrgica Vale do Paraíba Ltda',
+    channel: 'whatsapp',
+    departmentId: 'processos',
+    notes: 'Confirmar presença da diretoria industrial em Barra Mansa.',
+    completed: false
+  },
+  {
+    id: 'ag-3',
+    title: 'Apresentação de Proposta: Trilha de Liderança Hospitalar',
+    type: 'Apresentação de Proposta',
+    date: '2026-12-02',
+    time: '14:00',
+    period: 'upcoming',
+    conversationId: 'conv-3',
+    contactName: 'Dra. Patrícia Alencar',
+    company: 'Grupo Hospitalar Sul Fluminense',
+    channel: 'instagram',
+    departmentId: 'rh',
+    notes: 'Reunião com diretoria de RH para 45 coordenadores.',
+    completed: false
+  },
+  {
+    id: 'ag-4',
+    title: 'Retorno de Atendimento — Indústria de Alimentos',
+    type: 'Retorno de Atendimento',
+    date: '2026-12-02',
+    time: '10:00',
+    period: 'upcoming',
+    conversationId: 'conv-4',
+    contactName: 'Fernanda Salles',
+    company: 'AgroVale Alimentos Indústria',
+    channel: 'site',
+    departmentId: 'comercial',
+    notes: 'Entender escopo combinado de processos e qualidade.',
+    completed: false
+  },
+  {
+    id: 'ag-5',
+    title: 'Auditoria SGQ / ISO — Questionário de Escopo SASSMAQ',
+    type: 'Auditoria SGQ/ISO',
+    date: '2026-11-30',
+    time: '15:00',
+    period: 'completed',
+    conversationId: 'conv-6',
+    contactName: 'Roberto Drummond',
+    company: 'Transportadora Rodoviária Atlântica',
+    channel: 'whatsapp',
+    departmentId: 'qualidade',
+    notes: 'Questionário enviado via WhatsApp Business.',
+    completed: true
+  }
+];
+
+const INITIAL_KEYWORD_RULES = [
+  {
+    id: 'rule-1',
+    keyword: 'ISO 9001, SGQ, auditoria, certificação, SASSMAQ',
+    departmentId: 'qualidade',
+    active: true
+  },
+  {
+    id: 'rule-2',
+    keyword: 'BPM, fluxograma, mapeamento, processos, POP, PCP',
+    departmentId: 'processos',
+    active: true
+  },
+  {
+    id: 'rule-3',
+    keyword: 'treinamento, liderança, RH, DHO, cultura, equipe',
+    departmentId: 'rh',
+    active: true
+  },
+  {
+    id: 'rule-4',
+    keyword: 'orçamento, proposta, cotação, consultoria, valores',
+    departmentId: 'comercial',
+    active: true
+  }
+];
+
+// ============================================================================
+// COMPONENTES AUXILIARES DE UI (BADGES DE CANAL E SETOR)
+// ============================================================================
+const ChannelBadge = ({ channel, compact = false }) => {
+  if (channel === 'whatsapp') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+        <Phone size={11} className="text-emerald-600" />
+        {!compact && 'WhatsApp'}
+      </span>
+    );
+  }
+  if (channel === 'instagram') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-pink-50 text-pink-700 border border-pink-200">
+        <Instagram size={11} className="text-pink-600" />
+        {!compact && 'Instagram'}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+      <Globe size={11} className="text-sky-600" />
+      {!compact && 'Site Institucional'}
+    </span>
+  );
+};
+
+const DepartmentBadge = ({ departmentId, compact = false }) => {
+  const dept = DEPARTMENTS.find((d) => d.id === departmentId) || DEPARTMENTS[1];
+  return (
+    <span
+      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${dept.badgeClass}`}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${dept.dotClass}`} />
+      {compact ? dept.shortName : dept.name}
+    </span>
+  );
+};
+
+const formatWaitDuration = (mins) => {
+  if (!mins || mins <= 0) return '0 min';
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${h}h`;
+};
+
+// ============================================================================
+// COMPONENTE PRINCIPAL: APP
+// ============================================================================
+export default function App() {
+  // --------------------------------------------------------------------------
+  // ESTADO DE AUTENTICAÇÃO CORPORATIVA & CONTROLE POR SETOR
+  // --------------------------------------------------------------------------
+  const [currentUser, setCurrentUser] = useState(null);
+  const [loginEmail, setLoginEmail] = useState('ricardo@zerboneassociados.com.br');
+  const [loginPassword, setLoginPassword] = useState('Zerbone@2026');
+  const [showPassword, setShowPassword] = useState(false);
+  const [keepSession, setKeepSession] = useState(true);
+  const [loginError, setLoginError] = useState('');
+  const [showForgotModal, setShowForgotModal] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotSent, setForgotSent] = useState(false);
+  const [scopeToMyDepartment, setScopeToMyDepartment] = useState(false);
+
+  // --------------------------------------------------------------------------
+  // ESTADO DE NAVEGAÇÃO (4 ABAS PRINCIPAIS)
+  // --------------------------------------------------------------------------
+  const [activeTab, setActiveTab] = useState('inbox');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Dados da Central Omnichannel e Agenda
+  const [conversations, setConversations] = useState(INITIAL_CONVERSATIONS);
+  const [agendaItems, setAgendaItems] = useState(INITIAL_AGENDA);
+
+  // Configurações de Direcionamento de Mensagens por Setor
+  const [channelDefaultDepts, setChannelDefaultDepts] = useState({
+    whatsapp: 'comercial',
+    instagram: 'rh',
+    site: 'processos'
+  });
+  const [triageMode, setTriageMode] = useState('keywords'); // 'keywords' | 'menu' | 'direct'
+  const [keywordRules, setKeywordRules] = useState(INITIAL_KEYWORD_RULES);
+  const [newRuleKeyword, setNewRuleKeyword] = useState('');
+  const [newRuleDeptId, setNewRuleDeptId] = useState('qualidade');
+
+  // Configuração de SLA de Tempo de Espera (em minutos) por Setor e Prioridade
+  const [slaLimits, setSlaLimits] = useState({
+    comercial: 15,
+    processos: 20,
+    qualidade: 20,
+    rh: 25,
+    priority: 10
+  });
+  const [elapsedTickerMins, setElapsedTickerMins] = useState(0);
+
+  // Filtros da Aba Tempo de Espera & SLA
+  const [slaStatusFilter, setSlaStatusFilter] = useState('pending'); // 'pending' | 'overdue' | 'unanswered' | 'ontime' | 'answered'
+  const [slaChannelFilter, setSlaChannelFilter] = useState('all');
+  const [slaDeptFilter, setSlaDeptFilter] = useState('all');
+  const [slaSortDesc, setSlaSortDesc] = useState(true);
+
+  // Estado do Simulador de Roteamento ao Vivo
+  const [simChannel, setSimChannel] = useState('whatsapp');
+  const [simName, setSimName] = useState('Eng. Marcos Tavares');
+  const [simCompany, setSimCompany] = useState('Indústria Metal Sul Ltda');
+  const [simMessage, setSimMessage] = useState(
+    'Olá! Precisamos de apoio para auditoria interna SGQ ISO 9001 aqui em Volta Redonda.'
+  );
+  const [simPreviewResult, setSimPreviewResult] = useState(null);
+
+  // Filtros da Central Omnichannel
+  const [inboxChannelFilter, setInboxChannelFilter] = useState('all'); // 'all' | 'whatsapp' | 'instagram' | 'site'
+  const [inboxStatusFilter, setInboxStatusFilter] = useState('all'); // 'all' | 'pending' | 'priority' | 'unanswered' | 'overdue'
+  const [inboxDeptFilter, setInboxDeptFilter] = useState('all');
+  const [inboxSearch, setInboxSearch] = useState('');
+  const [selectedConvId, setSelectedConvId] = useState('conv-1');
+  const [chatInput, setChatInput] = useState('');
+
+  // Filtros da Agenda & Compromissos
+  const [agendaFilter, setAgendaFilter] = useState('all'); // 'all' | 'pending' | 'today' | 'completed'
+  const [agendaSearch, setAgendaSearch] = useState('');
+
+  // Copiloto IA (Gemini API + Fallback Local)
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResponse, setAiResponse] = useState(null);
+
+  // Modais de Criação (Novo Atendimento & Novo Compromisso na Agenda)
+  const [showNewConvModal, setShowNewConvModal] = useState(false);
+  const [showNewAgendaModal, setShowNewAgendaModal] = useState(false);
+  const [agendaDefaultConvId, setAgendaDefaultConvId] = useState('conv-1');
+
+  const chatEndRef = useRef(null);
+
+  // Notificação Toast
+  const [toastMessage, setToastMessage] = useState('');
+  const triggerToast = (msg) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(''), 3400);
+  };
+
+  useEffect(() => {
+    if (activeTab === 'inbox' && chatEndRef.current) {
+      chatEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [activeTab, selectedConvId, conversations]);
+
+  // Cronômetro dinâmico em tempo real (incrementa 1 minuto a cada 60s para conversas aguardando resposta)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setElapsedTickerMins((prev) => prev + 1);
+    }, 60000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Helper para calcular métricas de SLA e espera de cada conversa
+  const getConversationSlaMetrics = (conv) => {
+    if (!conv.awaitingReply) {
+      return {
+        currentWait: 0,
+        limit: slaLimits[conv.departmentId] || 15,
+        isOverdue: false,
+        isFirstUnanswered: false,
+        percentUsed: 0,
+        status: 'answered'
+      };
+    }
+    const currentWait = (conv.waitMinutes || 1) + elapsedTickerMins;
+    const deptLimit = slaLimits[conv.departmentId] || 15;
+    const effectiveLimit = conv.priority
+      ? Math.min(deptLimit, slaLimits.priority || 10)
+      : deptLimit;
+    const isOverdue = currentWait > effectiveLimit;
+    const percentUsed = Math.min(100, Math.round((currentWait / effectiveLimit) * 100));
+
+    return {
+      currentWait,
+      limit: effectiveLimit,
+      isOverdue,
+      isFirstUnanswered: Boolean(conv.firstResponsePending),
+      percentUsed,
+      status: isOverdue ? 'overdue' : 'ontime'
+    };
+  };
+
+  // --------------------------------------------------------------------------
+  // HANDLERS DE LOGIN / LOGOUT
+  // --------------------------------------------------------------------------
+  const handleLoginSubmit = (e) => {
+    e.preventDefault();
+    setLoginError('');
+    if (!loginEmail.trim() || !loginPassword.trim()) {
+      setLoginError('Informe seu e-mail corporativo e senha para acessar o CRM.');
+      return;
+    }
+    if (loginPassword.length < 4) {
+      setLoginError('A senha deve conter pelo menos 4 caracteres.');
+      return;
+    }
+    const found = CORPORATE_USERS.find(
+      (u) => u.email.toLowerCase() === loginEmail.trim().toLowerCase()
+    );
+    const authenticatedUser = found || {
+      id: 'usr-custom',
+      name: loginEmail.split('@')[0].replace('.', ' ').toUpperCase(),
+      role: 'Consultor Zerbone Associados',
+      email: loginEmail.trim(),
+      departmentId: 'comercial',
+      avatar: 'ZA',
+      isExecutive: false
+    };
+
+    setCurrentUser(authenticatedUser);
+    setScopeToMyDepartment(!authenticatedUser.isExecutive);
+    setActiveTab('inbox');
+    triggerToast(`Bem-vindo(a), ${authenticatedUser.name}!`);
+  };
+
+  const handleQuickLogin = (user) => {
+    setLoginEmail(user.email);
+    setLoginPassword('Zerbone@2026');
+    setLoginError('');
+    setCurrentUser(user);
+    setScopeToMyDepartment(!user.isExecutive);
+    setActiveTab('inbox');
+    triggerToast(
+      `Acesso rápido: ${user.name} (${
+        DEPARTMENTS.find((d) => d.id === user.departmentId)?.shortName
+      })`
+    );
+  };
+
+  const handleLogout = () => {
+    setCurrentUser(null);
+    setAiResponse(null);
+    setMobileMenuOpen(false);
+  };
+
+  // --------------------------------------------------------------------------
+  // ESCOPO POR SETOR DO USUÁRIO AUTENTICADO
+  // --------------------------------------------------------------------------
+  const scopedConversations = useMemo(() => {
+    if (!currentUser || currentUser.isExecutive || !scopeToMyDepartment) return conversations;
+    return conversations.filter((c) => c.departmentId === currentUser.departmentId);
+  }, [conversations, currentUser, scopeToMyDepartment]);
+
+  const scopedAgenda = useMemo(() => {
+    if (!currentUser || currentUser.isExecutive || !scopeToMyDepartment) return agendaItems;
+    return agendaItems.filter((a) => a.departmentId === currentUser.departmentId);
+  }, [agendaItems, currentUser, scopeToMyDepartment]);
+
+  // --------------------------------------------------------------------------
+  // HANDLERS DA CENTRAL OMNICHANNEL
+  // --------------------------------------------------------------------------
+  const handleSelectConversation = (convId) => {
+    setSelectedConvId(convId);
+    setAiResponse(null);
+    setConversations((prev) =>
+      prev.map((c) => (c.id === convId ? { ...c, unread: 0 } : c))
+    );
+  };
+
+  const activeConv = useMemo(
+    () =>
+      scopedConversations.find((c) => c.id === selectedConvId) ||
+      conversations.find((c) => c.id === selectedConvId) ||
+      scopedConversations[0] ||
+      conversations[0],
+    [scopedConversations, conversations, selectedConvId]
+  );
+
+  const handleSendChatMessage = (e) => {
+    e.preventDefault();
+    const text = chatInput.trim();
+    if (!text || !activeConv) return;
+
+    const now = new Date();
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(
+      now.getMinutes()
+    ).padStart(2, '0')}`;
+
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === activeConv.id
+          ? {
+              ...c,
+              lastActivity: timeStr,
+              unread: 0,
+              awaitingReply: false,
+              firstResponsePending: false,
+              waitMinutes: 0,
+              messages: [
+                ...c.messages,
+                {
+                  id: `msg-${Date.now()}`,
+                  sender: 'agent',
+                  text,
+                  time: `${timeStr} • ${currentUser?.name || 'Equipe Zerbone'}`
+                }
+              ]
+            }
+          : c
+      )
+    );
+    setChatInput('');
+    triggerToast('Mensagem enviada! Status atualizado para Respondida.');
+  };
+
+  const handleTogglePriority = (convId) => {
+    setConversations((prev) =>
+      prev.map((c) => (c.id === convId ? { ...c, priority: !c.priority } : c))
+    );
+  };
+
+  const handleTransferDepartment = (convId, newDeptId) => {
+    const targetDept = DEPARTMENTS.find((d) => d.id === newDeptId);
+    if (!targetDept) return;
+    const now = new Date();
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(
+      now.getMinutes()
+    ).padStart(2, '0')}`;
+
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === convId
+          ? {
+              ...c,
+              departmentId: newDeptId,
+              owner: targetDept.leadOwner,
+              lastActivity: timeStr,
+              messages: [
+                ...c.messages,
+                {
+                  id: `sys-${Date.now()}`,
+                  sender: 'system',
+                  text: `Atendimento transferido para ${targetDept.name} (${targetDept.leadOwner}) por ${currentUser?.name}.`,
+                  time: timeStr
+                }
+              ]
+            }
+          : c
+      )
+    );
+    triggerToast(`Atendimento transferido para ${targetDept.shortName}!`);
+  };
+
+  const handleRunCopilot = async (mode) => {
+    if (!activeConv) return;
+    setAiLoading(true);
+    setAiResponse(null);
+
+    const historyText = activeConv.messages
+      .map((m) => `${m.sender === 'client' ? activeConv.name : 'Zerbone'}: ${m.text}`)
+      .join('\n');
+
+    const systemInstruction =
+      'Você é o Copiloto Comercial Sênior da Zerbone Associados (consultoria empresarial em Volta Redonda - RJ especializada em Mapeamento de Processos BPMN, Auditoria SGQ/ISO 9001 e Desenvolvimento Humano). Seja objetivo, elegante, consultivo e escreva em português do Brasil.';
+
+    const promptMap = {
+      suggest: `Com base no histórico abaixo com ${activeConv.name} (${activeConv.company}, serviço: ${activeConv.service}), redija uma resposta comercial persuasiva e cordial pronta para enviar:\n\n${historyText}`,
+      summary: `Resuma em 3 tópicos curtos (Necessidade do Cliente, Contexto Atual e Próximo Passo Recomendado) o atendimento de ${activeConv.name} (${activeConv.company}):\n\n${historyText}`,
+      temperature: `Classifique a temperatura de fechamento deste contato (QUENTE, MORNO ou FRIO), indique a probabilidade estimada (%) e justifique em 2 linhas:\n\n${historyText}`
+    };
+
+    try {
+      const result = await callGeminiCopilot(promptMap[mode], systemInstruction);
+      setAiResponse({ mode, text: result });
+    } catch {
+      const fallbacks = {
+        suggest: `Olá ${activeConv.name}! Excelente ponto. Aqui na Zerbone Associados estruturamos o projeto de ${activeConv.service} totalmente aderente à rotina da ${activeConv.company}. Podemos agendar uma breve reunião de diagnóstico de 25 minutos com nosso especialista ${activeConv.owner}?`,
+        summary: `• Necessidade: ${activeConv.service} para ${activeConv.company}.\n• Contexto: Contato ativo via ${
+          activeConv.channel === 'whatsapp'
+            ? 'WhatsApp Business'
+            : activeConv.channel === 'instagram'
+            ? 'Instagram Direct'
+            : 'Site Institucional'
+        }.\n• Próximo Passo: Agendar reunião diagnóstica na aba Agenda e formalizar proposta.`,
+        temperature: `🔥 CONTATO QUENTE (86% de aderência): O decisor demonstrou interesse direto em ${activeConv.service} com solicitação de cronograma e canal aberto.`
+      };
+      setAiResponse({ mode, text: fallbacks[mode] });
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  // --------------------------------------------------------------------------
+  // MOTOR DE ROTEAMENTO INTELIGENTE POR CANAL E PALAVRA-CHAVE
+  // --------------------------------------------------------------------------
+  const resolveTargetDepartment = (channel, messageText) => {
+    const normalizedText = (messageText || '').toLowerCase();
+
+    if (triageMode === 'keywords') {
+      for (const rule of keywordRules) {
+        if (!rule.active) continue;
+        const terms = rule.keyword
+          .split(',')
+          .map((t) => t.trim().toLowerCase())
+          .filter(Boolean);
+        const matchedTerm = terms.find((term) => normalizedText.includes(term));
+        if (matchedTerm) {
+          const dept = DEPARTMENTS.find((d) => d.id === rule.departmentId) || DEPARTMENTS[1];
+          return {
+            departmentId: dept.id,
+            department: dept,
+            reason: `Regra de palavra-chave acionada ("${matchedTerm}")`
+          };
+        }
+      }
+    }
+
+    const fallbackId = channelDefaultDepts[channel] || 'comercial';
+    const fallbackDept = DEPARTMENTS.find((d) => d.id === fallbackId) || DEPARTMENTS[1];
+    return {
+      departmentId: fallbackDept.id,
+      department: fallbackDept,
+      reason:
+        triageMode === 'menu'
+          ? `Menu inicial de boas-vindas → Setor padrão do canal (${fallbackDept.shortName})`
+          : `Setor padrão configurado para o canal (${fallbackDept.shortName})`
+    };
+  };
+
+  const handleAddKeywordRule = (e) => {
+    e.preventDefault();
+    const cleaned = newRuleKeyword.trim();
+    if (!cleaned) return;
+    setKeywordRules((prev) => [
+      ...prev,
+      {
+        id: `rule-${Date.now()}`,
+        keyword: cleaned,
+        departmentId: newRuleDeptId,
+        active: true
+      }
+    ]);
+    setNewRuleKeyword('');
+    triggerToast('Nova regra de direcionamento adicionada!');
+  };
+
+  const handleSimulateRouting = (createInInbox = false) => {
+    const result = resolveTargetDepartment(simChannel, simMessage);
+    setSimPreviewResult(result);
+
+    if (createInInbox) {
+      const newConv = {
+        id: `conv-sim-${Date.now()}`,
+        name: simName.trim() || 'Visitante Simulado',
+        company: simCompany.trim() || 'Empresa Teste',
+        channel: simChannel,
+        departmentId: result.departmentId,
+        sourceDetail:
+          simChannel === 'site'
+            ? 'Site Institucional • Roteamento Automático'
+            : simChannel === 'instagram'
+            ? 'Instagram Direct • Roteamento Automático'
+            : 'WhatsApp Business • Roteamento Automático',
+        phone: '+55 (24) 99870-1122',
+        instagram: '@contato.empresa',
+        email: 'contato@empresa.com.br',
+        service: result.department.name,
+        owner: result.department.leadOwner,
+        unread: 1,
+        priority: true,
+        awaitingReply: true,
+        firstResponsePending: true,
+        waitMinutes: 1,
+        lastActivity: 'Agora',
+        notes: `Criado via Simulador de Roteamento (${result.reason}).`,
+        messages: [
+          {
+            id: `sim-msg-${Date.now()}`,
+            sender: 'client',
+            text: simMessage.trim() || 'Olá, gostaria de mais informações.',
+            time: 'Agora'
+          },
+          {
+            id: `sim-sys-${Date.now() + 1}`,
+            sender: 'system',
+            text: `Roteado para ${result.department.name} (${result.department.leadOwner}) — ${result.reason}.`,
+            time: 'Agora'
+          }
+        ]
+      };
+
+      setConversations((prev) => [newConv, ...prev]);
+      setSelectedConvId(newConv.id);
+      setScopeToMyDepartment(false);
+      setActiveTab('inbox');
+      triggerToast(`Mensagem roteada para ${result.department.shortName} e aberta no chat!`);
+    }
+  };
+
+  // --------------------------------------------------------------------------
+  // CRIAÇÃO DE NOVO ATENDIMENTO & NOVO COMPROMISSO NA AGENDA
+  // --------------------------------------------------------------------------
+  const handleCreateConversation = (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const channel = fd.get('channel');
+    const service = fd.get('service');
+    const selectedDept = fd.get('departmentId');
+    const initialMessage = fd.get('initialMessage');
+    const resolvedDeptId =
+      selectedDept === 'auto'
+        ? resolveTargetDepartment(channel, `${service} ${initialMessage || ''}`).departmentId
+        : selectedDept;
+    const deptObj = DEPARTMENTS.find((d) => d.id === resolvedDeptId) || DEPARTMENTS[1];
+
+    const newConv = {
+      id: `conv-${Date.now()}`,
+      name: fd.get('name'),
+      company: fd.get('company'),
+      channel,
+      departmentId: deptObj.id,
+      sourceDetail:
+        channel === 'site'
+          ? 'Site Institucional • Formulário Web'
+          : channel === 'instagram'
+          ? 'Instagram Direct (@zerboneassociados)'
+          : 'WhatsApp Business Oficial',
+      phone: fd.get('phone') || '+55 (24) 99000-0000',
+      instagram: fd.get('instagram') || '@cliente',
+      email: fd.get('email') || 'contato@cliente.com.br',
+      service,
+      owner: deptObj.leadOwner,
+      unread: 1,
+      priority: fd.get('priority') === 'on',
+      awaitingReply: true,
+      firstResponsePending: true,
+      waitMinutes: 1,
+      lastActivity: 'Agora',
+      notes: fd.get('notes') || 'Atendimento iniciado na Central Omnichannel.',
+      messages: [
+        {
+          id: `init-${Date.now()}`,
+          sender: 'client',
+          text:
+            initialMessage?.trim() ||
+            `Olá! Gostaria de informações sobre ${service} para a ${fd.get('company')}.`,
+          time: 'Agora'
+        },
+        {
+          id: `sys-${Date.now() + 1}`,
+          sender: 'system',
+          text: `Direcionado automaticamente para ${deptObj.name} (${deptObj.leadOwner}).`,
+          time: 'Agora'
+        }
+      ]
+    };
+
+    setConversations((prev) => [newConv, ...prev]);
+    setSelectedConvId(newConv.id);
+    setShowNewConvModal(false);
+    triggerToast(`Atendimento de "${newConv.company}" direcionado para ${deptObj.shortName}!`);
+  };
+
+  const handleCreateAgendaItem = (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const linkedConvId = fd.get('conversationId');
+    const linkedConv = conversations.find((c) => c.id === linkedConvId);
+    const dateVal = fd.get('date');
+    const todayStr = '2026-12-01';
+
+    const newItem = {
+      id: `ag-${Date.now()}`,
+      title: fd.get('title'),
+      type: fd.get('type'),
+      date: dateVal || todayStr,
+      time: fd.get('time') || '15:00',
+      period: dateVal === todayStr ? 'today' : 'upcoming',
+      conversationId: linkedConv ? linkedConv.id : null,
+      contactName: linkedConv ? linkedConv.name : fd.get('customContact') || 'Cliente Externo',
+      company: linkedConv ? linkedConv.company : fd.get('customCompany') || 'Zerbone Associados',
+      channel: linkedConv ? linkedConv.channel : fd.get('channel') || 'whatsapp',
+      departmentId: linkedConv
+        ? linkedConv.departmentId
+        : fd.get('departmentId') ||
+          (currentUser.departmentId === 'diretoria' ? 'comercial' : currentUser.departmentId),
+      notes: fd.get('notes') || '',
+      completed: false
+    };
+
+    setAgendaItems((prev) => [newItem, ...prev]);
+    setShowNewAgendaModal(false);
+    triggerToast('Compromisso adicionado à Agenda!');
+  };
+
+  // ==========================================================================
+  // 1. TELA DE AUTENTICAÇÃO / LOGIN CORPORATIVO
+  // ==========================================================================
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen bg-[#0B1F3A] flex flex-col lg:flex-row font-sans text-slate-900">
+        {/* Coluna Institucional Azul-Marinho & Dourado */}
+        <div className="lg:w-1/2 bg-gradient-to-br from-[#0B1F3A] via-[#132C4E] to-[#081529] text-white p-8 sm:p-12 lg:p-16 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-[#C9A227]/30">
+          <div>
+            <div className="inline-flex items-center gap-3.5 mb-10">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#D4AF37] to-[#C9A227] text-[#0B1F3A] font-serif font-extrabold text-xl flex items-center justify-center shadow-lg">
+                ZA
+              </div>
+              <div>
+                <h1 className="text-xl font-extrabold tracking-tight text-white">
+                  ZERBONE ASSOCIADOS
+                </h1>
+                <p className="text-xs font-semibold tracking-widest uppercase text-[#D4AF37]">
+                  Consultoria Empresarial • Volta Redonda - RJ
+                </p>
+              </div>
+            </div>
+
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#C9A227]/15 border border-[#C9A227]/40 text-[#D4AF37] text-xs font-bold mb-6">
+              <ShieldCheck size={14} /> CRM Corporativo &amp; Central Omnichannel
+            </span>
+
+            <h2 className="text-3xl sm:text-4xl font-extrabold leading-tight text-white mb-5">
+              Atendimento unificado, controle de SLA e agenda integrada.
+            </h2>
+            <p className="text-slate-300 text-sm sm:text-base leading-relaxed max-w-xl mb-8">
+              Gerencie em uma única plataforma todas as mensagens recebidas pelo{' '}
+              <strong className="text-white">WhatsApp Business</strong>,{' '}
+              <strong className="text-white">Instagram Direct</strong> e{' '}
+              <strong className="text-sky-300">Site Institucional</strong>, com direcionamento
+              inteligente por setor, monitoramento de tempo de espera e agenda corporativa.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-xl">
+              <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
+                <p className="text-xs font-bold text-[#D4AF37]">3 Canais em 1 Tela</p>
+                <p className="text-[11px] text-slate-300 mt-1">
+                  WhatsApp, Instagram e Site unificados
+                </p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
+                <p className="text-xs font-bold text-[#D4AF37]">Controle de SLA</p>
+                <p className="text-[11px] text-slate-300 mt-1">
+                  Monitoramento de espera e atrasos
+                </p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
+                <p className="text-xs font-bold text-[#D4AF37]">Setores Conectados</p>
+                <p className="text-[11px] text-slate-300 mt-1">
+                  Processos, SGQ/ISO, DHO e Comercial
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-8 mt-8 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <span>© 2026 Zerbone Associados • Volta Redonda - RJ</span>
+            <span className="text-[#D4AF37] font-medium">Acesso Restrito à Equipe</span>
+          </div>
+        </div>
+
+        {/* Coluna de Autenticação & Acesso Rápido 1 Clique */}
+        <div className="lg:w-1/2 bg-[#F8FAFC] p-6 sm:p-12 lg:p-16 flex items-center justify-center">
+          <div className="w-full max-w-md space-y-6">
+            <div className="bg-white p-7 sm:p-8 rounded-2xl shadow-xl border border-slate-200/90">
+              <div className="mb-6">
+                <h3 className="text-2xl font-extrabold text-[#0B1F3A]">Acesso Corporativo</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Entre com suas credenciais Zerbone Associados ou selecione um perfil abaixo.
+                </p>
+              </div>
+
+              {loginError && (
+                <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium flex items-center gap-2">
+                  <AlertCircle size={15} className="shrink-0" />
+                  <span>{loginError}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleLoginSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    E-mail Corporativo
+                  </label>
+                  <div className="relative">
+                    <Mail
+                      size={16}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                    />
+                    <input
+                      type="email"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      placeholder="nome@zerboneassociados.com.br"
+                      className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:border-[#0B1F3A]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    Senha de Acesso
+                  </label>
+                  <div className="relative">
+                    <Lock
+                      size={16}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                    />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full pl-10 pr-10 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:border-[#0B1F3A]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                      title={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                    >
+                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-xs">
+                  <label className="inline-flex items-center gap-2 cursor-pointer text-slate-600 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={keepSession}
+                      onChange={(e) => setKeepSession(e.target.checked)}
+                      className="rounded border-slate-300 text-[#0B1F3A] focus:ring-[#C9A227]"
+                    />
+                    <span>Manter sessão ativa</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotEmail(loginEmail);
+                      setForgotSent(false);
+                      setShowForgotModal(true);
+                    }}
+                    className="font-bold text-[#132C4E] hover:text-[#C9A227] transition"
+                  >
+                    Esqueci minha senha
+                  </button>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#0B1F3A] to-[#132C4E] hover:from-[#132C4E] hover:to-[#1a3b66] text-[#D4AF37] font-bold text-sm shadow-md border border-[#C9A227]/40 transition flex items-center justify-center gap-2"
+                >
+                  <span>Entrar no CRM Zerbone</span>
+                  <ArrowRight size={16} />
+                </button>
+              </form>
+            </div>
+
+            {/* Acesso Rápido em 1 Clique por Perfil / Setor */}
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F3A]">
+                  Acesso Rápido por Perfil / Setor
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                  1 Clique
+                </span>
+              </div>
+              <div className="space-y-2">
+                {CORPORATE_USERS.map((user) => {
+                  const dept = DEPARTMENTS.find((d) => d.id === user.departmentId);
+                  return (
+                    <button
+                      key={user.id}
+                      type="button"
+                      onClick={() => handleQuickLogin(user)}
+                      className="w-full p-2.5 rounded-xl border border-slate-200 hover:border-[#C9A227] hover:bg-amber-50/40 transition flex items-center justify-between text-left group"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-[#0B1F3A] text-[#D4AF37] font-bold text-xs flex items-center justify-center shrink-0">
+                          {user.avatar}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 truncate group-hover:text-[#0B1F3A]">
+                            {user.name}
+                          </p>
+                          <p className="text-[11px] text-slate-500 truncate">{dept?.name}</p>
+                        </div>
+                      </div>
+                      <ChevronRight
+                        size={15}
+                        className="text-slate-400 group-hover:text-[#C9A227] shrink-0"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Modal de Recuperação de Senha */}
+        {showForgotModal && (
+          <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#0B1F3A] text-[#D4AF37] flex items-center justify-center">
+                    <KeyRound size={18} />
+                  </div>
+                  <h4 className="text-base font-extrabold text-[#0B1F3A]">
+                    Recuperação de Senha Corporativa
+                  </h4>
+                </div>
+                <button
+                  onClick={() => setShowForgotModal(false)}
+                  className="text-slate-400 hover:text-slate-700"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {forgotSent ? (
+                <div className="space-y-4">
+                  <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 leading-relaxed">
+                    Enviamos um link de redefinição de senha para{' '}
+                    <strong>{forgotEmail || 'seu e-mail corporativo'}</strong>. Verifique sua
+                    caixa de entrada.
+                  </div>
+                  <button
+                    onClick={() => setShowForgotModal(false)}
+                    className="w-full py-2.5 rounded-xl bg-[#0B1F3A] text-white text-xs font-bold"
+                  >
+                    Voltar ao Login
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setForgotSent(true);
+                  }}
+                  className="space-y-4"
+                >
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Informe seu e-mail <strong>@zerboneassociados.com.br</strong> para receber as
+                    instruções de redefinição de senha.
+                  </p>
+                  <input
+                    type="email"
+                    required
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="seu.nome@zerboneassociados.com.br"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:border-[#0B1F3A]"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowForgotModal(false)}
+                      className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-xl bg-[#0B1F3A] text-[#D4AF37] text-xs font-bold"
+                    >
+                      Enviar Link
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ==========================================================================
+  // 2. APLICAÇÃO PRINCIPAL AUTENTICADA (4 MÓDULOS COMPLETOS)
+  // ==========================================================================
+  const currentUserDept =
+    DEPARTMENTS.find((d) => d.id === currentUser.departmentId) || DEPARTMENTS[0];
+  const unreadTotal = scopedConversations.reduce((acc, c) => acc + (c.unread || 0), 0);
+  const pendingAgendaCount = scopedAgenda.filter((a) => !a.completed).length;
+
+  // Métricas consolidadas de Tempo de Espera & SLA
+  const slaSummary = useMemo(() => {
+    const enriched = scopedConversations.map((c) => ({
+      conv: c,
+      sla: getConversationSlaMetrics(c)
+    }));
+    const awaitingList = enriched.filter((e) => e.conv.awaitingReply);
+    const overdueList = awaitingList.filter((e) => e.sla.isOverdue);
+    const firstUnansweredList = awaitingList.filter((e) => e.sla.isFirstUnanswered);
+    const onTimeList = awaitingList.filter((e) => !e.sla.isOverdue);
+    const alertBadgeCount = awaitingList.filter(
+      (e) => e.sla.isOverdue || e.sla.isFirstUnanswered
+    ).length;
+    const avgWait =
+      awaitingList.length > 0
+        ? Math.round(
+            awaitingList.reduce((sum, item) => sum + item.sla.currentWait, 0) /
+              awaitingList.length
+          )
+        : 0;
+
+    return {
+      enriched,
+      awaitingCount: awaitingList.length,
+      overdueCount: overdueList.length,
+      firstUnansweredCount: firstUnansweredList.length,
+      onTimeCount: onTimeList.length,
+      alertBadgeCount,
+      avgWait
+    };
+  }, [scopedConversations, slaLimits, elapsedTickerMins]);
+
+  const navItems = [
+    {
+      id: 'inbox',
+      label: 'Central Omnichannel',
+      icon: MessageSquare,
+      badge: unreadTotal > 0 ? unreadTotal : null,
+      badgeStyle: 'bg-[#C9A227] text-[#0B1F3A]'
+    },
+    {
+      id: 'sla',
+      label: 'Tempo de Espera & SLA',
+      icon: Timer,
+      badge: slaSummary.alertBadgeCount > 0 ? slaSummary.alertBadgeCount : null,
+      badgeStyle: 'bg-red-500 text-white'
+    },
+    {
+      id: 'agenda',
+      label: 'Agenda & Compromissos',
+      icon: CalendarClock,
+      badge: pendingAgendaCount > 0 ? pendingAgendaCount : null,
+      badgeStyle: 'bg-white/10 text-[#D4AF37] border border-[#C9A227]/30'
+    },
+    {
+      id: 'settings',
+      label: 'Configurações & Setores',
+      icon: Settings,
+      badge: null
+    }
+  ];
+
+  // Conversas filtradas na Central Omnichannel
+  const filteredConversations = scopedConversations.filter((c) => {
+    const convSla = getConversationSlaMetrics(c);
+    const matchChannel = inboxChannelFilter === 'all' || c.channel === inboxChannelFilter;
+    const matchDept = inboxDeptFilter === 'all' || c.departmentId === inboxDeptFilter;
+    const matchStatus =
+      inboxStatusFilter === 'all' ||
+      (inboxStatusFilter === 'pending' && c.awaitingReply) ||
+      (inboxStatusFilter === 'priority' && c.priority) ||
+      (inboxStatusFilter === 'unanswered' && c.awaitingReply && convSla.isFirstUnanswered) ||
+      (inboxStatusFilter === 'overdue' && c.awaitingReply && convSla.isOverdue);
+    const q = inboxSearch.toLowerCase();
+    const matchQuery =
+      !q ||
+      c.name.toLowerCase().includes(q) ||
+      c.company.toLowerCase().includes(q) ||
+      c.service.toLowerCase().includes(q);
+    return matchChannel && matchDept && matchStatus && matchQuery;
+  });
+
+  // Compromissos filtrados na Agenda
+  const filteredAgenda = scopedAgenda.filter((item) => {
+    const matchPeriod =
+      agendaFilter === 'all' ||
+      (agendaFilter === 'pending' && !item.completed) ||
+      (agendaFilter === 'today' && !item.completed && item.period === 'today') ||
+      (agendaFilter === 'completed' && item.completed);
+    const q = agendaSearch.toLowerCase();
+    const matchQuery =
+      !q ||
+      item.title.toLowerCase().includes(q) ||
+      item.contactName.toLowerCase().includes(q) ||
+      item.company.toLowerCase().includes(q);
+    return matchPeriod && matchQuery;
+  });
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] flex font-sans text-slate-900">
+      {/* Toast Flutuante */}
+      {toastMessage && (
+        <div className="fixed top-4 right-4 z-50 bg-[#0B1F3A] text-white px-4 py-3 rounded-xl shadow-2xl border border-[#C9A227] flex items-center gap-2.5 text-xs font-semibold">
+          <CheckCircle2 size={16} className="text-[#D4AF37] shrink-0" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* ====================================================================
+          SIDEBAR AZUL-MARINHO & DOURADO
+      ==================================================================== */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-30 w-68 bg-[#0B1F3A] text-white flex flex-col justify-between border-r border-[#C9A227]/25 transition-transform duration-200 lg:static lg:translate-x-0 ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div>
+          {/* Marca Zerbone Associados */}
+          <div className="p-5 border-b border-white/10 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#C9A227] text-[#0B1F3A] font-serif font-extrabold text-base flex items-center justify-center shadow">
+                ZA
+              </div>
+              <div>
+                <h1 className="text-sm font-extrabold tracking-wide text-white leading-tight">
+                  ZERBONE ASSOCIADOS
+                </h1>
+                <p className="text-[10px] font-semibold uppercase tracking-widest text-[#D4AF37]">
+                  CRM Omnichannel
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setMobileMenuOpen(false)}
+              className="lg:hidden text-slate-300 hover:text-white"
+            >
+              <X size={18} />
+            </button>
+          </div>
+
+          {/* Card do Usuário Autenticado & Setor */}
+          <div className="p-4 mx-3 mt-4 rounded-xl bg-[#132C4E] border border-[#C9A227]/30">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-lg bg-[#C9A227] text-[#0B1F3A] font-extrabold text-xs flex items-center justify-center shrink-0">
+                {currentUser.avatar}
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-white truncate">{currentUser.name}</p>
+                <p className="text-[10px] text-[#D4AF37] font-semibold truncate">
+                  {currentUserDept.name}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Menu Principal (4 Abas) */}
+          <nav className="p-3 mt-3 space-y-1.5">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-xs font-semibold transition ${
+                    isActive
+                      ? 'bg-gradient-to-r from-[#C9A227] to-[#D4AF37] text-[#0B1F3A] font-extrabold shadow-sm'
+                      : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Icon size={16} className={isActive ? 'text-[#0B1F3A]' : 'text-[#D4AF37]'} />
+                    <span>{item.label}</span>
+                  </div>
+                  {item.badge !== undefined && item.badge !== null && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                        isActive ? 'bg-[#0B1F3A] text-[#D4AF37]' : item.badgeStyle
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Rodapé Sidebar: Status Canais & Botão Sair */}
+        <div className="p-4 border-t border-white/10 space-y-3">
+          <div className="px-3 py-2.5 rounded-xl bg-white/5 text-[11px] space-y-1.5">
+            <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#D4AF37] mb-1">
+              Canais Conectados
+            </p>
+            <div className="flex items-center justify-between text-slate-300">
+              <span>WhatsApp Business</span>
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            </div>
+            <div className="flex items-center justify-between text-slate-300">
+              <span>Instagram Direct</span>
+              <span className="w-2 h-2 rounded-full bg-pink-400" />
+            </div>
+            <div className="flex items-center justify-between text-slate-300">
+              <span>Site Institucional</span>
+              <span className="w-2 h-2 rounded-full bg-sky-400" />
+            </div>
+          </div>
+
+          <button
+            onClick={handleLogout}
+            className="w-full py-2.5 px-3 rounded-xl bg-white/5 hover:bg-red-500/20 text-slate-300 hover:text-red-200 border border-white/10 text-xs font-bold flex items-center justify-center gap-2 transition"
+          >
+            <LogOut size={14} />
+            <span>Encerrar Sessão / Trocar Perfil</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* ====================================================================
+          ÁREA PRINCIPAL (CABEÇALHO + CONTEÚDO DAS ABAS)
+      ==================================================================== */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Cabeçalho Superior */}
+        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700"
+            >
+              <Menu size={18} />
+            </button>
+            <div>
+              <h2 className="text-base sm:text-lg font-extrabold text-[#0B1F3A]">
+                {navItems.find((n) => n.id === activeTab)?.label}
+              </h2>
+              <p className="text-[11px] text-slate-500 hidden sm:block">
+                Zerbone Associados • Volta Redonda - RJ • WhatsApp, Instagram e Site Institucional
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Alternador Rápido: Meu Setor vs Todos os Setores */}
+            <button
+              type="button"
+              onClick={() => setScopeToMyDepartment((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                scopeToMyDepartment && !currentUser.isExecutive
+                  ? 'bg-[#0B1F3A] text-[#D4AF37] border-[#0B1F3A]'
+                  : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+              }`}
+              title="Alternar visualização entre Meu Setor e Todos os Setores"
+            >
+              <Filter size={13} />
+              <span>
+                {currentUser.isExecutive
+                  ? 'Visão Executiva (Todos Setores)'
+                  : scopeToMyDepartment
+                  ? `Meu Setor (${currentUserDept.shortName})`
+                  : 'Todos os Setores'}
+              </span>
+            </button>
+
+            {activeTab === 'inbox' ? (
+              <button
+                type="button"
+                onClick={() => setShowNewConvModal(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#0B1F3A] to-[#132C4E] text-[#D4AF37] text-xs font-bold shadow-sm hover:opacity-95 transition"
+              >
+                <Plus size={15} />
+                <span>Novo Atendimento</span>
+              </button>
+            ) : activeTab === 'sla' ? (
+              <button
+                type="button"
+                onClick={() => setActiveTab('inbox')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#0B1F3A] to-[#132C4E] text-[#D4AF37] text-xs font-bold shadow-sm hover:opacity-95 transition"
+              >
+                <MessageSquare size={15} />
+                <span>Ir para Central de Respostas</span>
+              </button>
+            ) : activeTab === 'agenda' ? (
+              <button
+                type="button"
+                onClick={() => setShowNewAgendaModal(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#0B1F3A] to-[#132C4E] text-[#D4AF37] text-xs font-bold shadow-sm hover:opacity-95 transition"
+              >
+                <Plus size={15} />
+                <span>Inserir na Agenda</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => triggerToast('Configurações de direcionamento e SLA salvas!')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#0B1F3A] to-[#132C4E] text-[#D4AF37] text-xs font-bold shadow-sm hover:opacity-95 transition"
+              >
+                <CheckCircle2 size={15} />
+                <span>Salvar Configurações</span>
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* ==================================================================
+            ABA 1: CENTRAL OMNICHANNEL (WHATSAPP, INSTAGRAM E SITE)
+        ================================================================== */}
+        {activeTab === 'inbox' && (
+          <main className="flex-1 p-4 sm:p-6 max-w-[1600px] w-full mx-auto">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-[calc(100vh-130px)] min-h-[620px]">
+              {/* Coluna 1: Lista de Conversas & Filtros */}
+              <div className="lg:col-span-4 xl:col-span-3 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col overflow-hidden">
+                <div className="p-3.5 border-b border-slate-200 space-y-2.5">
+                  {/* Abas de Canal (Todos, WhatsApp, Instagram, Site) */}
+                  <div className="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl">
+                    {[
+                      { id: 'all', label: 'Todos' },
+                      { id: 'whatsapp', label: 'WhatsApp' },
+                      { id: 'instagram', label: 'Instagram' },
+                      { id: 'site', label: 'Site' }
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        onClick={() => setInboxChannelFilter(t.id)}
+                        className={`py-1.5 rounded-lg text-[10px] font-bold transition ${
+                          inboxChannelFilter === t.id
+                            ? 'bg-[#0B1F3A] text-[#D4AF37]'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Filtros de Status (Todos, Pendentes, Prioritários, Sem Resposta, Em Atraso) */}
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      { id: 'all', label: 'Todos' },
+                      { id: 'pending', label: 'Pendentes' },
+                      { id: 'priority', label: 'Prioritários' },
+                      { id: 'unanswered', label: 'Sem Resposta' },
+                      { id: 'overdue', label: 'Em Atraso' }
+                    ].map((st) => (
+                      <button
+                        key={st.id}
+                        onClick={() => setInboxStatusFilter(st.id)}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                          inboxStatusFilter === st.id
+                            ? 'bg-amber-50 border-[#C9A227] text-[#0B1F3A]'
+                            : 'bg-white border-slate-200 text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Busca e Filtro por Setor */}
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Search
+                        size={14}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                      />
+                      <input
+                        type="text"
+                        value={inboxSearch}
+                        onChange={(e) => setInboxSearch(e.target.value)}
+                        placeholder="Buscar contato ou empresa..."
+                        className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:border-[#0B1F3A]"
+                      />
+                    </div>
+                    <select
+                      value={inboxDeptFilter}
+                      onChange={(e) => setInboxDeptFilter(e.target.value)}
+                      className="px-2 py-1.5 text-[11px] font-bold rounded-xl border border-slate-200 bg-slate-50"
+                    >
+                      <option value="all">Setor</option>
+                      {DEPARTMENTS.filter((d) => d.id !== 'diretoria').map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.shortName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Lista de Atendimentos */}
+                <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+                  {filteredConversations.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-400">
+                      Nenhum atendimento encontrado para os filtros selecionados.
+                    </div>
+                  ) : (
+                    filteredConversations.map((conv) => {
+                      const isSelected = activeConv?.id === conv.id;
+                      const lastMsg = conv.messages[conv.messages.length - 1];
+                      const convSla = getConversationSlaMetrics(conv);
+                      return (
+                        <button
+                          key={conv.id}
+                          onClick={() => handleSelectConversation(conv.id)}
+                          className={`w-full p-3.5 text-left transition flex flex-col gap-1.5 ${
+                            isSelected
+                              ? 'bg-amber-50/70 border-l-4 border-l-[#C9A227]'
+                              : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {conv.priority && (
+                                <Star
+                                  size={12}
+                                  className="text-amber-500 fill-amber-400 shrink-0"
+                                />
+                              )}
+                              <span className="text-xs font-extrabold text-slate-900 truncate">
+                                {conv.name}
+                              </span>
+                            </div>
+                            <span className="text-[10px] text-slate-400 shrink-0">
+                              {conv.lastActivity}
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-semibold text-slate-600 truncate">
+                            {conv.company}
+                          </p>
+                          <p className="text-[11px] text-slate-500 line-clamp-1">{lastMsg?.text}</p>
+                          <div className="flex items-center justify-between pt-1 gap-1">
+                            <div className="flex items-center gap-1 flex-wrap">
+                              <ChannelBadge channel={conv.channel} compact />
+                              <DepartmentBadge departmentId={conv.departmentId} compact />
+                              {conv.awaitingReply ? (
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                                    convSla.isOverdue
+                                      ? 'bg-red-50 text-red-700 border-red-200'
+                                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                                  }`}
+                                >
+                                  <Clock size={10} />
+                                  {formatWaitDuration(convSla.currentWait)}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  Respondida
+                                </span>
+                              )}
+                              {conv.awaitingReply && convSla.isFirstUnanswered && (
+                                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
+                                  Sem 1ª Resp.
+                                </span>
+                              )}
+                            </div>
+                            {conv.unread > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-[#0B1F3A] text-[#D4AF37] text-[10px] font-extrabold shrink-0">
+                                {conv.unread}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* Coluna 2: Área de Conversa Ativa */}
+              {activeConv &&
+                (() => {
+                  const activeSla = getConversationSlaMetrics(activeConv);
+                  return (
+                    <div className="lg:col-span-5 xl:col-span-6 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col overflow-hidden">
+                      {/* Cabeçalho da Conversa */}
+                      <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-sm font-extrabold text-[#0B1F3A]">
+                              {activeConv.name}
+                            </h3>
+                            <ChannelBadge channel={activeConv.channel} />
+                            {activeConv.awaitingReply ? (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                                  activeSla.isOverdue
+                                    ? 'bg-red-50 text-red-700 border-red-200'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                }`}
+                              >
+                                <Timer size={11} />
+                                {activeSla.isOverdue
+                                  ? `Em Atraso SLA (${formatWaitDuration(
+                                      activeSla.currentWait
+                                    )} / Meta ${activeSla.limit}m)`
+                                  : `Aguardando (${formatWaitDuration(activeSla.currentWait)})`}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <CheckCircle2 size={11} /> Respondida
+                              </span>
+                            )}
+                            {activeConv.awaitingReply && activeSla.isFirstUnanswered && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
+                                Sem 1ª Resposta
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            {activeConv.company} • {activeConv.sourceDetail}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {/* Marcar Prioridade */}
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePriority(activeConv.id)}
+                            className={`p-2 rounded-xl border text-xs font-bold transition ${
+                              activeConv.priority
+                                ? 'bg-amber-50 border-[#C9A227] text-amber-700'
+                                : 'bg-white border-slate-300 text-slate-400 hover:text-amber-600'
+                            }`}
+                            title="Marcar ou remover prioridade"
+                          >
+                            <Star
+                              size={14}
+                              className={activeConv.priority ? 'fill-amber-400 text-amber-500' : ''}
+                            />
+                          </button>
+
+                          {/* Transferir Atendimento entre Setores */}
+                          <div className="inline-flex items-center gap-1.5 bg-white border border-slate-300 rounded-xl px-2.5 py-1.5">
+                            <ArrowLeftRight size={13} className="text-[#C9A227]" />
+                            <select
+                              value={activeConv.departmentId}
+                              onChange={(e) =>
+                                handleTransferDepartment(activeConv.id, e.target.value)
+                              }
+                              className="text-xs font-bold text-[#0B1F3A] bg-transparent focus:outline-none"
+                              title="Direcionar atendimento para outro setor"
+                            >
+                              {DEPARTMENTS.filter((d) => d.id !== 'diretoria').map((d) => (
+                                <option key={d.id} value={d.id}>
+                                  Setor: {d.shortName}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Histórico de Mensagens */}
+                      <div className="flex-1 p-4 space-y-3 overflow-y-auto bg-slate-100/70">
+                        {activeConv.messages.map((msg) => {
+                          if (msg.sender === 'system') {
+                            return (
+                              <div key={msg.id} className="flex justify-center">
+                                <span className="px-3 py-1 rounded-full bg-amber-100/90 border border-amber-300 text-[11px] font-semibold text-amber-900">
+                                  {msg.text} ({msg.time})
+                                </span>
+                              </div>
+                            );
+                          }
+                          const isAgent = msg.sender === 'agent';
+                          return (
+                            <div
+                              key={msg.id}
+                              className={`flex flex-col max-w-[82%] ${
+                                isAgent ? 'ml-auto items-end' : 'mr-auto items-start'
+                              }`}
+                            >
+                              <div
+                                className={`px-4 py-2.5 rounded-2xl text-xs leading-relaxed shadow-xs ${
+                                  isAgent
+                                    ? 'bg-[#0B1F3A] text-white rounded-br-sm'
+                                    : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
+                                }`}
+                              >
+                                {msg.text}
+                              </div>
+                              <span className="text-[10px] text-slate-400 mt-1 px-1">
+                                {msg.time}
+                              </span>
+                            </div>
+                          );
+                        })}
+                        <div ref={chatEndRef} />
+                      </div>
+
+                      {/* Barra de Respostas Rápidas em 1 Clique */}
+                      <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200 flex items-center gap-1.5 overflow-x-auto">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 shrink-0 mr-1">
+                          Respostas Rápidas:
+                        </span>
+                        {QUICK_REPLIES.map((qr, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setChatInput(qr.text)}
+                            className="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-[#C9A227] text-[11px] font-semibold text-slate-700 shrink-0 transition"
+                          >
+                            {qr.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Campo de Envio de Mensagem */}
+                      <form
+                        onSubmit={handleSendChatMessage}
+                        className="p-3.5 bg-white border-t border-slate-200 flex items-center gap-2"
+                      >
+                        <input
+                          type="text"
+                          value={chatInput}
+                          onChange={(e) => setChatInput(e.target.value)}
+                          placeholder={`Responder para ${activeConv.name} via ${
+                            activeConv.channel === 'whatsapp'
+                              ? 'WhatsApp Business'
+                              : activeConv.channel === 'instagram'
+                              ? 'Instagram Direct'
+                              : 'Site Institucional'
+                          }...`}
+                          className="flex-1 px-4 py-2.5 text-xs rounded-xl border border-slate-300 focus:outline-none focus:border-[#0B1F3A]"
+                        />
+                        <button
+                          type="submit"
+                          className="px-4 py-2.5 rounded-xl bg-[#0B1F3A] hover:bg-[#132C4E] text-[#D4AF37] font-bold text-xs flex items-center gap-1.5 transition"
+                        >
+                          <span>Enviar</span>
+                          <Send size={14} />
+                        </button>
+                      </form>
+                    </div>
+                  );
+                })()}
+
+              {/* Coluna 3: Ficha do Contato + Atalho Agenda + Copiloto IA */}
+              {activeConv && (
+                <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col justify-between overflow-y-auto space-y-4">
+                  <div className="space-y-4">
+                    <div>
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#C9A227]">
+                        Dados do Atendimento
+                      </span>
+                      <h4 className="text-sm font-extrabold text-[#0B1F3A] mt-0.5">
+                        {activeConv.company}
+                      </h4>
+                      <p className="text-xs text-slate-500">{activeConv.service}</p>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-500">Setor Atual:</span>
+                        <DepartmentBadge departmentId={activeConv.departmentId} compact />
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Responsável:</span>
+                        <span className="font-bold text-slate-800">{activeConv.owner}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">WhatsApp:</span>
+                        <span className="font-medium text-slate-700">{activeConv.phone}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Instagram:</span>
+                        <span className="font-medium text-slate-700">{activeConv.instagram}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">E-mail:</span>
+                        <span className="font-medium text-slate-700 truncate max-w-[140px]">
+                          {activeConv.email}
+                        </span>
+                      </div>
+                    </div>
+
+                    {activeConv.notes && (
+                      <div className="p-3 rounded-xl bg-amber-50/60 border border-amber-200/80 text-[11px] text-slate-700 leading-relaxed">
+                        <strong className="text-[#0B1F3A] block mb-0.5">Observações:</strong>
+                        {activeConv.notes}
+                      </div>
+                    )}
+
+                    {/* Botão Direto para Inserir na Agenda */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAgendaDefaultConvId(activeConv.id);
+                        setShowNewAgendaModal(true);
+                      }}
+                      className="w-full py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-[#0B1F3A] border border-[#C9A227]/60 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                    >
+                      <CalendarClock size={14} className="text-[#C9A227]" />
+                      <span>Agendar Reunião / Retorno</span>
+                    </button>
+
+                    {/* Copiloto IA Zerbone */}
+                    <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#0B1F3A] to-[#132C4E] text-white border border-[#C9A227]/40 space-y-3">
+                      <div className="flex items-center gap-2">
+                        <Sparkles size={15} className="text-[#D4AF37]" />
+                        <h5 className="text-xs font-extrabold text-[#D4AF37]">
+                          Copiloto IA Zerbone
+                        </h5>
+                      </div>
+                      <p className="text-[11px] text-slate-300 leading-relaxed">
+                        Apoio inteligente para redigir respostas comerciais, resumir conversas e
+                        avaliar o interesse do contato.
+                      </p>
+
+                      <div className="space-y-1.5">
+                        <button
+                          type="button"
+                          disabled={aiLoading}
+                          onClick={() => handleRunCopilot('suggest')}
+                          className="w-full py-2 px-3 rounded-xl bg-[#C9A227] hover:bg-[#D4AF37] text-[#0B1F3A] text-[11px] font-extrabold transition text-left"
+                        >
+                          ✨ Sugerir Resposta Comercial
+                        </button>
+                        <button
+                          type="button"
+                          disabled={aiLoading}
+                          onClick={() => handleRunCopilot('summary')}
+                          className="w-full py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] font-semibold transition text-left"
+                        >
+                          📋 Resumir Atendimento
+                        </button>
+                        <button
+                          type="button"
+                          disabled={aiLoading}
+                          onClick={() => handleRunCopilot('temperature')}
+                          className="w-full py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] font-semibold transition text-left"
+                        >
+                          🌡️ Classificar Interesse
+                        </button>
+                      </div>
+
+                      {aiLoading && (
+                        <p className="text-[11px] text-[#D4AF37] animate-pulse">
+                          Analisando histórico com Gemini IA...
+                        </p>
+                      )}
+
+                      {aiResponse && (
+                        <div className="p-3 rounded-xl bg-white/10 border border-white/15 space-y-2">
+                          <p className="text-[11px] text-slate-100 whitespace-pre-line leading-relaxed">
+                            {aiResponse.text}
+                          </p>
+                          {aiResponse.mode === 'suggest' && (
+                            <button
+                              type="button"
+                              onClick={() => setChatInput(aiResponse.text)}
+                              className="w-full py-1.5 rounded-lg bg-[#D4AF37] text-[#0B1F3A] text-[10px] font-extrabold"
+                            >
+                              Usar Resposta no Chat
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </main>
+        )}
+
+        {/* ==================================================================
+            ABA 2: TEMPO DE ESPERA & SLA (MONITORAMENTO DE ATRASOS E SEM RESPOSTA)
+        ================================================================== */}
+        {activeTab === 'sla' &&
+          (() => {
+            const filteredSlaRows = slaSummary.enriched
+              .filter(({ conv, sla }) => {
+                const matchChannel =
+                  slaChannelFilter === 'all' || conv.channel === slaChannelFilter;
+                const matchDept =
+                  slaDeptFilter === 'all' || conv.departmentId === slaDeptFilter;
+                const matchStatus =
+                  (slaStatusFilter === 'pending' && conv.awaitingReply) ||
+                  (slaStatusFilter === 'overdue' && conv.awaitingReply && sla.isOverdue) ||
+                  (slaStatusFilter === 'unanswered' &&
+                    conv.awaitingReply &&
+                    sla.isFirstUnanswered) ||
+                  (slaStatusFilter === 'ontime' && conv.awaitingReply && !sla.isOverdue) ||
+                  (slaStatusFilter === 'answered' && !conv.awaitingReply);
+                return matchChannel && matchDept && matchStatus;
+              })
+              .sort((a, b) =>
+                slaSortDesc
+                  ? b.sla.currentWait - a.sla.currentWait
+                  : a.sla.currentWait - b.sla.currentWait
+              );
+
+            return (
+              <main className="flex-1 p-4 sm:p-6 max-w-[1550px] w-full mx-auto space-y-5">
+                {/* 4 Cards Executivos de Tempo de Espera & SLA */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                  <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
+                    <div>
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                        Tempo Médio de Espera (TME)
+                      </p>
+                      <p className="text-2xl font-extrabold text-[#0B1F3A] mt-1">
+                        {formatWaitDuration(slaSummary.avgWait)}
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Média entre {slaSummary.awaitingCount} conversas pendentes
+                      </p>
+                    </div>
+                    <div className="w-11 h-11 rounded-2xl bg-[#0B1F3A] text-[#D4AF37] flex items-center justify-center shrink-0">
+                      <Timer size={20} />
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-5 rounded-2xl border border-red-200 shadow-xs flex items-center justify-between">
+                    <div>
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-red-600">
+                        Em Atraso (SLA Estourado)
+                      </p>
+                      <p className="text-2xl font-extrabold text-red-700 mt-1">
+                        {slaSummary.overdueCount}
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Acima do limite configurado por setor
+                      </p>
+                    </div>
+                    <div className="w-11 h-11 rounded-2xl bg-red-50 text-red-600 border border-red-200 flex items-center justify-center shrink-0">
+                      <AlertTriangle size={20} />
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-5 rounded-2xl border border-amber-200 shadow-xs flex items-center justify-between">
+                    <div>
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-700">
+                        Sem Resposta (1º Contato)
+                      </p>
+                      <p className="text-2xl font-extrabold text-amber-800 mt-1">
+                        {slaSummary.firstUnansweredCount}
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Aguardando primeira resposta da equipe
+                      </p>
+                    </div>
+                    <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+                      <Hourglass size={20} />
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-5 rounded-2xl border border-emerald-200 shadow-xs flex items-center justify-between">
+                    <div>
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
+                        Dentro do Prazo SLA
+                      </p>
+                      <p className="text-2xl font-extrabold text-emerald-800 mt-1">
+                        {slaSummary.onTimeCount}
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Aguardando dentro da janela ideal
+                      </p>
+                    </div>
+                    <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center shrink-0">
+                      <CheckCircle2 size={20} />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Barra de Filtros e Ordenação */}
+                <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { id: 'pending', label: `Todos Pendentes (${slaSummary.awaitingCount})` },
+                      { id: 'overdue', label: `Em Atraso (${slaSummary.overdueCount})` },
+                      {
+                        id: 'unanswered',
+                        label: `Sem 1ª Resposta (${slaSummary.firstUnansweredCount})`
+                      },
+                      { id: 'ontime', label: `No Prazo (${slaSummary.onTimeCount})` },
+                      { id: 'answered', label: 'Já Respondidos' }
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setSlaStatusFilter(tab.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                          slaStatusFilter === tab.id
+                            ? 'bg-[#0B1F3A] text-[#D4AF37]'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={slaChannelFilter}
+                      onChange={(e) => setSlaChannelFilter(e.target.value)}
+                      className="px-3 py-1.5 text-xs font-bold rounded-xl border border-slate-200 bg-slate-50 text-slate-700"
+                    >
+                      <option value="all">Todos os Canais</option>
+                      <option value="whatsapp">WhatsApp Business</option>
+                      <option value="instagram">Instagram Direct</option>
+                      <option value="site">Site Institucional</option>
+                    </select>
+
+                    <select
+                      value={slaDeptFilter}
+                      onChange={(e) => setSlaDeptFilter(e.target.value)}
+                      className="px-3 py-1.5 text-xs font-bold rounded-xl border border-slate-200 bg-slate-50 text-slate-700"
+                    >
+                      <option value="all">Todos os Setores</option>
+                      {DEPARTMENTS.filter((d) => d.id !== 'diretoria').map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.shortName}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() => setSlaSortDesc((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-[#0B1F3A]"
+                    >
+                      <ArrowUpDown size={13} className="text-[#C9A227]" />
+                      <span>{slaSortDesc ? 'Maior Espera' : 'Menor Espera'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Tabela Detalhada de Tempo de Espera */}
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  {filteredSlaRows.length === 0 ? (
+                    <div className="p-12 text-center space-y-2">
+                      <CheckCircle2 size={32} className="mx-auto text-emerald-500" />
+                      <p className="text-sm font-extrabold text-[#0B1F3A]">
+                        Nenhuma mensagem nesta categoria!
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Todos os atendimentos filtrados estão em dia ou você pode alternar os filtros
+                        acima.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-[#0B1F3A] text-white text-[11px] uppercase tracking-wider">
+                            <th className="py-3.5 px-4 font-extrabold">Cliente / Empresa</th>
+                            <th className="py-3.5 px-4 font-extrabold">Canal &amp; Setor</th>
+                            <th className="py-3.5 px-4 font-extrabold">Última Mensagem</th>
+                            <th className="py-3.5 px-4 font-extrabold">Tempo de Espera</th>
+                            <th className="py-3.5 px-4 font-extrabold">Situação SLA</th>
+                            <th className="py-3.5 px-4 font-extrabold text-right">Ação</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-xs">
+                          {filteredSlaRows.map(({ conv, sla }) => {
+                            const lastClientMsg =
+                              [...conv.messages].reverse().find((m) => m.sender === 'client') ||
+                              conv.messages[conv.messages.length - 1];
+                            return (
+                              <tr
+                                key={conv.id}
+                                className={`transition ${
+                                  sla.isOverdue
+                                    ? 'bg-red-50/35 hover:bg-red-50/60'
+                                    : 'hover:bg-slate-50'
+                                }`}
+                              >
+                                <td className="py-3.5 px-4">
+                                  <div className="flex items-center gap-1.5">
+                                    {conv.priority && (
+                                      <Star
+                                        size={12}
+                                        className="text-amber-500 fill-amber-400 shrink-0"
+                                      />
+                                    )}
+                                    <span className="font-extrabold text-slate-900">
+                                      {conv.name}
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-slate-500 mt-0.5">
+                                    {conv.company} • Resp: <strong>{conv.owner}</strong>
+                                  </p>
+                                </td>
+
+                                <td className="py-3.5 px-4">
+                                  <div className="flex flex-col items-start gap-1">
+                                    <ChannelBadge channel={conv.channel} />
+                                    <DepartmentBadge departmentId={conv.departmentId} compact />
+                                  </div>
+                                </td>
+
+                                <td className="py-3.5 px-4 max-w-xs">
+                                  <p className="text-slate-700 line-clamp-2 leading-relaxed">
+                                    “{lastClientMsg?.text}”
+                                  </p>
+                                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                                    Recebida: {conv.lastActivity}
+                                  </span>
+                                </td>
+
+                                <td className="py-3.5 px-4 min-w-[170px]">
+                                  {conv.awaitingReply ? (
+                                    <div className="space-y-1.5">
+                                      <div className="flex items-center justify-between">
+                                        <span
+                                          className={`text-sm font-extrabold ${
+                                            sla.isOverdue ? 'text-red-700' : 'text-[#0B1F3A]'
+                                          }`}
+                                        >
+                                          {formatWaitDuration(sla.currentWait)}
+                                        </span>
+                                        <span className="text-[10px] text-slate-400">
+                                          Meta: {sla.limit} min
+                                        </span>
+                                      </div>
+                                      <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                                        <div
+                                          className={`h-full rounded-full transition-all ${
+                                            sla.isOverdue
+                                              ? 'bg-red-600'
+                                              : sla.percentUsed >= 75
+                                              ? 'bg-amber-500'
+                                              : 'bg-emerald-500'
+                                          }`}
+                                          style={{ width: `${sla.percentUsed}%` }}
+                                        />
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <span className="text-xs font-semibold text-emerald-700">
+                                      Atendido ({conv.lastActivity})
+                                    </span>
+                                  )}
+                                </td>
+
+                                <td className="py-3.5 px-4">
+                                  <div className="flex flex-col items-start gap-1">
+                                    {!conv.awaitingReply ? (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                        <CheckCircle2 size={12} /> Respondida
+                                      </span>
+                                    ) : sla.isOverdue ? (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-red-100 text-red-800 border border-red-300">
+                                        <AlertTriangle size={12} /> Em Atraso SLA
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                        <Clock size={12} /> No Prazo
+                                      </span>
+                                    )}
+
+                                    {conv.awaitingReply && sla.isFirstUnanswered && (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
+                                        Sem 1ª Resposta
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+
+                                <td className="py-3.5 px-4 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleSelectConversation(conv.id);
+                                      setActiveTab('inbox');
+                                    }}
+                                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition ${
+                                      conv.awaitingReply
+                                        ? 'bg-[#0B1F3A] hover:bg-[#132C4E] text-[#D4AF37] shadow-xs'
+                                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                                    }`}
+                                  >
+                                    <span>
+                                      {conv.awaitingReply ? 'Responder Agora' : 'Abrir Chat'}
+                                    </span>
+                                    <ArrowRight size={13} />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </main>
+            );
+          })()}
+
+        {/* ==================================================================
+            ABA 3: AGENDA & COMPROMISSOS
+        ================================================================== */}
+        {activeTab === 'agenda' && (
+          <main className="flex-1 p-4 sm:p-6 max-w-[1400px] w-full mx-auto space-y-5">
+            {/* Cabeçalho de Filtros & Botão Inserir na Agenda */}
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { id: 'all', label: 'Todos' },
+                  { id: 'pending', label: 'Pendentes' },
+                  { id: 'today', label: 'Hoje' },
+                  { id: 'completed', label: 'Concluídos' }
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => setAgendaFilter(f.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                      agendaFilter === f.id
+                        ? 'bg-[#0B1F3A] text-[#D4AF37]'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <div className="relative flex-1 sm:w-64">
+                  <Search
+                    size={14}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
+                  <input
+                    type="text"
+                    value={agendaSearch}
+                    onChange={(e) => setAgendaSearch(e.target.value)}
+                    placeholder="Buscar na agenda..."
+                    className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:border-[#0B1F3A]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowNewAgendaModal(true)}
+                  className="px-4 py-2 rounded-xl bg-[#0B1F3A] text-[#D4AF37] text-xs font-extrabold flex items-center gap-1.5 shrink-0"
+                >
+                  <Plus size={14} />
+                  <span>Novo Compromisso</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Grade de Compromissos da Agenda */}
+            {filteredAgenda.length === 0 ? (
+              <div className="bg-white p-12 rounded-2xl border border-slate-200 text-center space-y-3">
+                <CalendarClock size={32} className="mx-auto text-slate-300" />
+                <p className="text-sm font-bold text-slate-700">
+                  Nenhum compromisso encontrado neste filtro.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowNewAgendaModal(true)}
+                  className="px-4 py-2 rounded-xl bg-[#0B1F3A] text-[#D4AF37] text-xs font-bold"
+                >
+                  + Inserir Primeiro Compromisso
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {filteredAgenda.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`bg-white p-5 rounded-2xl border shadow-xs flex flex-col justify-between space-y-4 transition ${
+                      item.completed
+                        ? 'border-slate-200 opacity-80'
+                        : 'border-slate-200 hover:border-[#C9A227]'
+                    }`}
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2.5 py-1 rounded-lg bg-[#0B1F3A] text-[#D4AF37] text-[11px] font-extrabold">
+                          {item.type}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <DepartmentBadge departmentId={item.departmentId} compact />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAgendaItems((prev) => prev.filter((a) => a.id !== item.id));
+                              triggerToast('Compromisso excluído da agenda.');
+                            }}
+                            className="p-1 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                            title="Excluir compromisso"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <h4
+                          className={`text-sm font-extrabold leading-snug ${
+                            item.completed ? 'line-through text-slate-400' : 'text-slate-900'
+                          }`}
+                        >
+                          {item.title}
+                        </h4>
+                        <div className="flex items-center gap-2 mt-1.5 text-xs text-slate-600">
+                          <Building2 size={13} className="text-slate-400 shrink-0" />
+                          <span className="font-semibold truncate">{item.company}</span>
+                        </div>
+                        <div className="flex items-center gap-2 mt-1 text-xs text-slate-500">
+                          <UserCheck size={13} className="text-slate-400 shrink-0" />
+                          <span>{item.contactName}</span>
+                          <ChannelBadge channel={item.channel} compact />
+                        </div>
+                      </div>
+
+                      {item.notes && (
+                        <p className="text-xs text-slate-500 bg-slate-50 p-2.5 rounded-xl border border-slate-100 leading-relaxed">
+                          {item.notes}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#0B1F3A]">
+                        <Calendar size={13} className="text-[#C9A227]" />
+                        <span>{item.date.split('-').reverse().join('/')}</span>
+                        <Clock size={13} className="text-slate-400 ml-1" />
+                        <span>{item.time}</span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {item.conversationId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleSelectConversation(item.conversationId);
+                              setActiveTab('inbox');
+                            }}
+                            className="text-xs font-bold text-[#132C4E] hover:text-[#C9A227] transition"
+                          >
+                            Abrir Conversa
+                          </button>
+                        )}
+                        {!item.completed ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAgendaItems((prev) =>
+                                prev.map((a) =>
+                                  a.id === item.id
+                                    ? { ...a, completed: true, period: 'completed' }
+                                    : a
+                                )
+                              );
+                              triggerToast('Compromisso concluído!');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1"
+                          >
+                            <Check size={12} /> Concluir
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAgendaItems((prev) =>
+                                prev.map((a) =>
+                                  a.id === item.id
+                                    ? { ...a, completed: false, period: 'today' }
+                                    : a
+                                )
+                              );
+                              triggerToast('Compromisso reaberto!');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold flex items-center gap-1"
+                            title="Reabrir compromisso"
+                          >
+                            <RotateCcw size={11} /> Reabrir
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </main>
+        )}
+
+        {/* ==================================================================
+            ABA 4: CONFIGURAÇÕES & SETORES (ROTEAMENTO E SLA)
+        ================================================================== */}
+        {activeTab === 'settings' && (
+          <main className="flex-1 p-4 sm:p-6 max-w-[1500px] w-full mx-auto space-y-6">
+            {/* 1. Setor Padrão de Destino por Canal */}
+            <section className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+                <div>
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#C9A227]">
+                    1 • Roteamento por Canal de Entrada
+                  </span>
+                  <h3 className="text-base font-extrabold text-[#0B1F3A]">
+                    Setor Padrão de Destino das Mensagens
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Defina para qual departamento da Zerbone Associados cada canal deve encaminhar as
+                    novas conversas inicialmente.
+                  </p>
+                </div>
+                <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                  Roteamento Ativo
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {[
+                  {
+                    id: 'whatsapp',
+                    title: 'WhatsApp Business',
+                    desc: 'Mensagens recebidas no número oficial da consultoria',
+                    icon: Phone,
+                    iconWrap: 'bg-emerald-50 text-emerald-600 border-emerald-200'
+                  },
+                  {
+                    id: 'instagram',
+                    title: 'Instagram Direct',
+                    desc: 'Directs e respostas de stories no perfil @zerboneassociados',
+                    icon: Instagram,
+                    iconWrap: 'bg-pink-50 text-pink-600 border-pink-200'
+                  },
+                  {
+                    id: 'site',
+                    title: 'Site Institucional',
+                    desc: 'Formulários de contato e chat web institucional',
+                    icon: Globe,
+                    iconWrap: 'bg-sky-50 text-sky-600 border-sky-200'
+                  }
+                ].map((ch) => {
+                  const Icon = ch.icon;
+                  const selectedDeptObj = DEPARTMENTS.find(
+                    (d) => d.id === channelDefaultDepts[ch.id]
+                  );
+                  return (
+                    <div
+                      key={ch.id}
+                      className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col justify-between space-y-4"
+                    >
+                      <div className="flex items-start gap-3">
+                        <div
+                          className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${ch.iconWrap}`}
+                        >
+                          <Icon size={18} />
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-extrabold text-[#0B1F3A]">{ch.title}</h4>
+                          <p className="text-[11px] text-slate-500 leading-relaxed mt-0.5">
+                            {ch.desc}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-[11px] font-bold text-slate-700">
+                          Direcionar mensagens para:
+                        </label>
+                        <select
+                          value={channelDefaultDepts[ch.id]}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setChannelDefaultDepts((prev) => ({ ...prev, [ch.id]: val }));
+                            const deptName = DEPARTMENTS.find((d) => d.id === val)?.shortName;
+                            triggerToast(`${ch.title} direcionado para ${deptName}!`);
+                          }}
+                          className="w-full px-3 py-2 text-xs font-bold text-[#0B1F3A] rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-[#0B1F3A]"
+                        >
+                          {DEPARTMENTS.filter((d) => d.id !== 'diretoria').map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.name}
+                            </option>
+                          ))}
+                        </select>
+                        <p className="text-[11px] text-slate-500">
+                          Responsável técnico:{' '}
+                          <strong className="text-slate-800">{selectedDeptObj?.leadOwner}</strong>
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* 2. Configuração de Limite de Tempo de Espera (SLA por Setor) */}
+            <section className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+                <div>
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#C9A227]">
+                    2 • SLA &amp; Alertas de Tempo de Espera
+                  </span>
+                  <h3 className="text-base font-extrabold text-[#0B1F3A]">
+                    Tempo Máximo de Espera (SLA em Minutos) por Setor
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Mensagens que ultrapassarem estes limites serão sinalizadas como{' '}
+                    <strong className="text-red-700">Em Atraso SLA</strong> na aba Tempo de Espera
+                    &amp; SLA.
+                  </p>
+                </div>
+                <div className="inline-flex items-center gap-2 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl">
+                  <Star size={13} className="text-amber-500 fill-amber-400" />
+                  <span className="text-xs font-bold text-[#0B1F3A]">SLA Prioritário:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={120}
+                    value={slaLimits.priority}
+                    onChange={(e) =>
+                      setSlaLimits((prev) => ({
+                        ...prev,
+                        priority: Math.max(1, Number(e.target.value) || 10)
+                      }))
+                    }
+                    className="w-14 px-2 py-1 text-xs font-extrabold text-center rounded-lg border border-amber-300 bg-white text-[#0B1F3A]"
+                  />
+                  <span className="text-xs text-slate-600 font-semibold">min</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {DEPARTMENTS.filter((d) => d.id !== 'diretoria').map((dept) => (
+                  <div
+                    key={dept.id}
+                    className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[#0B1F3A] truncate">
+                        {dept.shortName}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">{dept.leadOwner}</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <input
+                        type="number"
+                        min={1}
+                        max={240}
+                        value={slaLimits[dept.id] || 15}
+                        onChange={(e) =>
+                          setSlaLimits((prev) => ({
+                            ...prev,
+                            [dept.id]: Math.max(1, Number(e.target.value) || 15)
+                          }))
+                        }
+                        className="w-16 px-2 py-1.5 text-xs font-extrabold text-center rounded-xl border border-slate-300 bg-white text-[#0B1F3A]"
+                      />
+                      <span className="text-[11px] font-bold text-slate-500">min</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* 3. Modo de Triagem + Regras por Palavra-Chave + Simulador ao Vivo */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Coluna Esquerda: Modo de Triagem & Regras de Palavras-Chave */}
+              <section className="lg:col-span-7 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-5">
+                <div>
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#C9A227]">
+                    3 • Inteligência de Triagem
+                  </span>
+                  <h3 className="text-base font-extrabold text-[#0B1F3A]">
+                    Modo de Triagem &amp; Regras por Palavra-Chave
+                  </h3>
+                </div>
+
+                {/* Seleção do Modo de Triagem */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {[
+                    {
+                      id: 'keywords',
+                      title: 'Por Palavra-Chave',
+                      desc: 'Analisa o assunto da mensagem e roteia para o setor especialista.'
+                    },
+                    {
+                      id: 'menu',
+                      title: 'Menu Inicial',
+                      desc: 'Apresenta opções de boas-vindas ao cliente antes de transferir.'
+                    },
+                    {
+                      id: 'direct',
+                      title: 'Direto ao Padrão',
+                      desc: 'Envia 100% das mensagens para o setor padrão do canal.'
+                    }
+                  ].map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => {
+                        setTriageMode(mode.id);
+                        triggerToast(`Modo de triagem alterado para: ${mode.title}`);
+                      }}
+                      className={`p-3 rounded-xl border text-left transition ${
+                        triageMode === mode.id
+                          ? 'bg-[#0B1F3A] text-white border-[#0B1F3A] shadow-xs'
+                          : 'bg-slate-50 text-slate-800 border-slate-200 hover:border-[#C9A227]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span
+                          className={`text-xs font-extrabold ${
+                            triageMode === mode.id ? 'text-[#D4AF37]' : 'text-[#0B1F3A]'
+                          }`}
+                        >
+                          {mode.title}
+                        </span>
+                        <Sliders
+                          size={13}
+                          className={triageMode === mode.id ? 'text-[#D4AF37]' : 'text-slate-400'}
+                        />
+                      </div>
+                      <p
+                        className={`text-[11px] leading-snug ${
+                          triageMode === mode.id ? 'text-slate-300' : 'text-slate-500'
+                        }`}
+                      >
+                        {mode.desc}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Formulário para Adicionar Nova Regra */}
+                <form
+                  onSubmit={handleAddKeywordRule}
+                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row gap-2.5"
+                >
+                  <div className="flex-1">
+                    <input
+                      type="text"
+                      value={newRuleKeyword}
+                      onChange={(e) => setNewRuleKeyword(e.target.value)}
+                      placeholder="Palavras-chave separadas por vírgula (ex: ISO 9001, auditoria, POP)"
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-[#0B1F3A]"
+                    />
+                  </div>
+                  <select
+                    value={newRuleDeptId}
+                    onChange={(e) => setNewRuleDeptId(e.target.value)}
+                    className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white text-[#0B1F3A]"
+                  >
+                    {DEPARTMENTS.filter((d) => d.id !== 'diretoria').map((d) => (
+                      <option key={d.id} value={d.id}>
+                        → {d.shortName}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-[#0B1F3A] text-[#D4AF37] text-xs font-extrabold flex items-center justify-center gap-1.5 shrink-0"
+                  >
+                    <Plus size={14} />
+                    <span>Adicionar Regra</span>
+                  </button>
+                </form>
+
+                {/* Lista de Regras Cadastradas */}
+                <div className="space-y-2">
+                  {keywordRules.map((rule) => (
+                    <div
+                      key={rule.id}
+                      className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 transition ${
+                        rule.active
+                          ? 'bg-white border-slate-200'
+                          : 'bg-slate-50 border-slate-200 opacity-60'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Tag size={14} className="text-[#C9A227] shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-800 truncate">
+                            {rule.keyword}
+                          </p>
+                          <div className="mt-1">
+                            <DepartmentBadge departmentId={rule.departmentId} />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setKeywordRules((prev) =>
+                              prev.map((r) =>
+                                r.id === rule.id ? { ...r, active: !r.active } : r
+                              )
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                            rule.active
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-slate-100 text-slate-500 border-slate-200'
+                          }`}
+                        >
+                          {rule.active ? 'Ativa' : 'Pausada'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setKeywordRules((prev) => prev.filter((r) => r.id !== rule.id));
+                            triggerToast('Regra removida.');
+                          }}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                          title="Excluir regra"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {/* Coluna Direita: Simulador de Roteamento ao Vivo */}
+              <section className="lg:col-span-5 bg-gradient-to-br from-[#0B1F3A] to-[#132C4E] text-white p-5 sm:p-6 rounded-2xl border border-[#C9A227]/40 shadow-lg flex flex-col justify-between space-y-5">
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-[#C9A227] text-[#0B1F3A] flex items-center justify-center">
+                      <GitBranch size={18} />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
+                        4 • Teste em Tempo Real
+                      </span>
+                      <h3 className="text-base font-extrabold text-white">
+                        Simulador de Roteamento por Setor
+                      </h3>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Simule o recebimento de uma mensagem para conferir para qual setor e
+                    especialista ela será direcionada automaticamente.
+                  </p>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#D4AF37] mb-1">
+                        Canal de Entrada
+                      </label>
+                      <select
+                        value={simChannel}
+                        onChange={(e) => setSimChannel(e.target.value)}
+                        className="w-full px-3 py-2 text-xs font-bold rounded-xl bg-white/10 border border-white/20 text-white focus:outline-none"
+                      >
+                        <option value="whatsapp" className="text-slate-900">
+                          WhatsApp Business
+                        </option>
+                        <option value="instagram" className="text-slate-900">
+                          Instagram Direct
+                        </option>
+                        <option value="site" className="text-slate-900">
+                          Site Institucional
+                        </option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#D4AF37] mb-1">
+                        Nome do Contato
+                      </label>
+                      <input
+                        type="text"
+                        value={simName}
+                        onChange={(e) => setSimName(e.target.value)}
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-white/10 border border-white/20 text-white focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#D4AF37] mb-1">
+                      Empresa
+                    </label>
+                    <input
+                      type="text"
+                      value={simCompany}
+                      onChange={(e) => setSimCompany(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl bg-white/10 border border-white/20 text-white focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#D4AF37] mb-1">
+                      Mensagem Recebida
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={simMessage}
+                      onChange={(e) => setSimMessage(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl bg-white/10 border border-white/20 text-white focus:outline-none"
+                    />
+                  </div>
+
+                  {simPreviewResult && (
+                    <div className="p-3.5 rounded-xl bg-white/10 border border-[#D4AF37]/50 space-y-1.5">
+                      <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
+                        Destino Calculado:
+                      </p>
+                      <p className="text-sm font-extrabold text-white">
+                        {simPreviewResult.department.name}
+                      </p>
+                      <p className="text-xs text-slate-200">
+                        Responsável: <strong>{simPreviewResult.department.leadOwner}</strong>
+                      </p>
+                      <p className="text-[11px] text-amber-200">{simPreviewResult.reason}</p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSimulateRouting(false)}
+                    className="flex-1 py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Play size={14} />
+                    <span>Simular Destino</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSimulateRouting(true)}
+                    className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#C9A227] to-[#D4AF37] text-[#0B1F3A] text-xs font-extrabold flex items-center justify-center gap-1.5 shadow transition"
+                  >
+                    <Send size={14} />
+                    <span>Enviar ao Chat</span>
+                  </button>
+                </div>
+              </section>
+            </div>
+          </main>
+        )}
+      </div>
+
+      {/* ====================================================================
+          MODAL: NOVO ATENDIMENTO NA CENTRAL OMNICHANNEL
+      ==================================================================== */}
+      {showNewConvModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-extrabold text-[#0B1F3A]">
+                Iniciar Novo Atendimento Omnichannel
+              </h3>
+              <button onClick={() => setShowNewConvModal(false)}>
+                <X size={18} className="text-slate-400" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateConversation} className="space-y-3.5">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Nome do Contato *
+                  </label>
+                  <input
+                    name="name"
+                    required
+                    placeholder="Ex: Eng. Paulo Cesar"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Empresa *</label>
+                  <input
+                    name="company"
+                    required
+                    placeholder="Ex: Metalúrgica Sul"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Canal de Origem
+                  </label>
+                  <select
+                    name="channel"
+                    className="w-full px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white"
+                  >
+                    <option value="whatsapp">WhatsApp Business</option>
+                    <option value="instagram">Instagram Direct</option>
+                    <option value="site">Site Institucional</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Setor Responsável
+                  </label>
+                  <select
+                    name="departmentId"
+                    defaultValue="auto"
+                    className="w-full px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white"
+                  >
+                    <option value="auto">Automático (Regras das Configurações)</option>
+                    {DEPARTMENTS.filter((d) => d.id !== 'diretoria').map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Assunto / Serviço
+                  </label>
+                  <select
+                    name="service"
+                    className="w-full px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white"
+                  >
+                    <option value="Mapeamento de Processos BPMN">
+                      Mapeamento de Processos BPMN
+                    </option>
+                    <option value="Auditoria SGQ / ISO 9001">Auditoria SGQ / ISO 9001</option>
+                    <option value="Desenvolvimento Humano & Liderança">
+                      Desenvolvimento Humano &amp; Liderança
+                    </option>
+                    <option value="Consultoria Empresarial Integrada">
+                      Consultoria Empresarial Integrada
+                    </option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">WhatsApp</label>
+                  <input
+                    name="phone"
+                    placeholder="(24) 99999-0000"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Mensagem Inicial do Cliente
+                </label>
+                <textarea
+                  name="initialMessage"
+                  rows={2}
+                  placeholder="Descreva a mensagem recebida..."
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                />
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input type="checkbox" name="priority" className="rounded border-slate-300" />
+                <span>Marcar atendimento como prioritário</span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewConvModal(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#0B1F3A] text-[#D4AF37] text-xs font-extrabold"
+                >
+                  Iniciar Atendimento
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================
+          MODAL: INSERIR COMPROMISSO NA AGENDA
+      ==================================================================== */}
+      {showNewAgendaModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-extrabold text-[#0B1F3A]">
+                Inserir Compromisso na Agenda
+              </h3>
+              <button onClick={() => setShowNewAgendaModal(false)}>
+                <X size={18} className="text-slate-400" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateAgendaItem} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Título do Compromisso *
+                </label>
+                <input
+                  name="title"
+                  required
+                  placeholder="Ex: Reunião Diagnóstica SGQ / ISO 9001"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Tipo de Agendamento
+                  </label>
+                  <select
+                    name="type"
+                    className="w-full px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white"
+                  >
+                    <option value="Reunião Diagnóstica">Reunião Diagnóstica</option>
+                    <option value="Retorno de Atendimento">Retorno de Atendimento</option>
+                    <option value="Apresentação de Proposta">Apresentação de Proposta</option>
+                    <option value="Auditoria SGQ/ISO">Auditoria SGQ/ISO</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Vincular ao Atendimento
+                  </label>
+                  <select
+                    name="conversationId"
+                    defaultValue={agendaDefaultConvId}
+                    className="w-full px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white"
+                  >
+                    <option value="">Sem vínculo (Compromisso avulso)</option>
+                    {conversations.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.company} — {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Canal</label>
+                  <select
+                    name="channel"
+                    className="w-full px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white"
+                  >
+                    <option value="whatsapp">WhatsApp Business</option>
+                    <option value="instagram">Instagram Direct</option>
+                    <option value="site">Site Institucional</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Setor</label>
+                  <select
+                    name="departmentId"
+                    defaultValue={
+                      currentUser.departmentId === 'diretoria'
+                        ? 'comercial'
+                        : currentUser.departmentId
+                    }
+                    className="w-full px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white"
+                  >
+                    {DEPARTMENTS.filter((d) => d.id !== 'diretoria').map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.shortName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Data *</label>
+                  <input
+                    name="date"
+                    type="date"
+                    defaultValue="2026-12-01"
+                    required
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Horário *</label>
+                  <input
+                    name="time"
+                    type="time"
+                    defaultValue="19:30"
+                    required
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Observações / Pauta
+                </label>
+                <textarea
+                  name="notes"
+                  rows={2}
+                  placeholder="Detalhes ou pauta da reunião..."
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewAgendaModal(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#0B1F3A] text-[#D4AF37] text-xs font-extrabold"
+                >
+                  Salvar na Agenda
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
